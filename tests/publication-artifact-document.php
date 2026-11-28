@@ -297,4 +297,41 @@ expectInvalid(fn() => PublicationArtifactDocument::validateTransfer('epub', 'app
     buildManifest('epub', 'application/epub+zip', 'book.epub', $activeEpub), 'manuscript-1'), 'Active EPUB accepted');
 expectInvalid(fn() => PublicationArtifactDocument::validateTransfer('epub', 'application/epub+zip', 'book.epub', base64_encode($pdf),
     buildManifest('epub', 'application/epub+zip', 'book.epub', $pdf), 'manuscript-1'), 'Non-EPUB accepted');
+function chapterEpubFixture(string $fault = ''): string
+{
+    $tmp = tmpfile();
+    $zip = new ZipArchive();
+    $zip->open(stream_get_meta_data($tmp)['uri'], ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $xhtml = static fn(string $body): string => '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Book</title></head><body>' . $body . '</body></html>';
+    $entries = [
+        'mimetype' => 'application/epub+zip',
+        'META-INF/container.xml' => '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+        'EPUB/package.opf' => '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest><item id="article" href="article.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="styles.css" media-type="text/css"/><item id="chapter-1" href="chapter-1.xhtml" media-type="application/xhtml+xml"/><item id="chapter-2" href="chapter-2.xhtml" media-type="application/xhtml+xml"/><item id="back" href="back.xhtml" media-type="application/xhtml+xml"/><item id="image-1" href="images/image-1.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="article"/>' . ($fault === 'spine' ? '<itemref idref="chapter-2"/><itemref idref="chapter-1"/>' : '<itemref idref="chapter-1"/><itemref idref="chapter-2"/>') . '<itemref idref="back"/></spine></package>',
+        'EPUB/nav.xhtml' => $xhtml('<nav><ol><li><a href="chapter-1.xhtml#sec-one">One</a></li><li><a href="chapter-2.xhtml#sec-two">Two</a></li></ol></nav>'),
+        'EPUB/article.xhtml' => $xhtml('<h1>Book</h1><img src="images/image-1.png" alt="Cover"/>'),
+        'EPUB/chapter-1.xhtml' => $xhtml('<section id="sec-one"><p id="ref-one">Text <a href="back.xhtml#note-one">1</a></p><p><a href="chapter-2.xhtml#sec-two">See chapter two</a></p></section>'),
+        'EPUB/chapter-2.xhtml' => $xhtml('<section id="sec-two"><p>Second</p>' . ($fault === 'script' ? '<script>bad()</script>' : '') . '</section>'),
+        'EPUB/back.xhtml' => $xhtml('<ol><li id="note-one">Note <a href="' . ($fault === 'wrong-document' ? 'chapter-2.xhtml#ref-one' : ($fault === 'traversal' ? '../chapter-1.xhtml#ref-one' : 'chapter-1.xhtml#ref-one')) . '">Back</a></li></ol>'),
+        'EPUB/styles.css' => 'body{font-family:serif}',
+        'EPUB/images/image-1.png' => base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=', true),
+    ];
+    if ($fault === 'extra') $entries['EPUB/extra.xhtml'] = $xhtml('<p>Not manifested</p>');
+    if ($fault === 'missing') unset($entries['EPUB/chapter-2.xhtml']);
+    foreach ($entries as $name => $value) {
+        $zip->addFromString($name, $value);
+        $zip->setCompressionName($name, ZipArchive::CM_STORE);
+    }
+    $zip->close();
+    $bytes = file_get_contents(stream_get_meta_data($tmp)['uri']);
+    fclose($tmp);
+    return $bytes;
+}
+$chapterEpub = chapterEpubFixture();
+PublicationArtifactDocument::validateTransfer('epub', 'application/epub+zip', 'chapters.epub', base64_encode($chapterEpub),
+    buildManifest('epub', 'application/epub+zip', 'chapters.epub', $chapterEpub), 'manuscript-1');
+foreach (['spine', 'script', 'wrong-document', 'traversal', 'extra', 'missing'] as $fault) {
+    $bad = chapterEpubFixture($fault);
+    expectInvalid(fn() => PublicationArtifactDocument::validateTransfer('epub', 'application/epub+zip', 'chapters.epub', base64_encode($bad),
+        buildManifest('epub', 'application/epub+zip', 'chapters.epub', $bad), 'manuscript-1'), 'Unsafe chapter EPUB accepted: ' . $fault);
+}
 echo "Publication artifact document checks passed\n";

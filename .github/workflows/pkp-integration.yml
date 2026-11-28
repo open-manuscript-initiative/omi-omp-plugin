@@ -72,3 +72,52 @@ jobs:
           rsync -a --exclude='.git/' --exclude='pkp-github-actions/' "$GITHUB_WORKSPACE"/ "$plugin_dir"/
           cd "$app_dir"
           bash "$plugin_dir/.github/actions/tests.sh"
+
+      - name: Native installation and upgrade as an unprivileged PHP user
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_dir="$HOME/omp"
+          package_dir="$RUNNER_TEMP/omi-native-package"
+          mkdir -p "$package_dir/studioIntegration"
+          # Reproduce the release archive layout and exclusions.
+          rsync -a ./ "$package_dir/studioIntegration/" \
+            --exclude='.git/' --exclude='.github/' --exclude='dist/' \
+            --exclude='pkp-github-actions/' --exclude='*.log' --exclude='*.sqlite' --exclude='*.sqlite3'
+          candidate="$package_dir/studioIntegration-omp-candidate.tar.gz"
+          tar -czf "$candidate" -C "$package_dir" studioIntegration
+          rm -rf "$package_dir/studioIntegration"
+          # Historical source tags resolved to exact commits. These are rebuilt
+          # source packages, not claims about the bytes of published assets.
+          for baseline in \
+            '1.6.0:123627e69ee1bcb84cb39dd73683245af67585fc' \
+            '1.7.0:b54c2c5fa66cdfd856f97219af7b2856dc252cfa'; do
+            version="$(printf '%s' "$baseline" | cut -d: -f1)"
+            sha="$(printf '%s' "$baseline" | cut -d: -f2)"
+            git fetch --no-tags --depth=1 https://github.com/open-manuscript-initiative/omi-omp-plugin.git "$sha"
+            git archive --format=tar --prefix=studioIntegration/ "$sha" | tar -xf - -C "$package_dir"
+            rm -rf "$package_dir/studioIntegration/.github"
+            tar -czf "$package_dir/studioIntegration-omp-$version.tar.gz" -C "$package_dir" studioIntegration
+            rm -rf "$package_dir/studioIntegration"
+          done
+          cp .github/actions/native-lifecycle.php "$app_dir/omi-native-lifecycle.php"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin omi-plugin-test
+          sudo chmod o+x "$HOME" "$RUNNER_TEMP"
+          sudo chown -R omi-plugin-test "$app_dir"
+          chmod -R a+rX "$package_dir"
+          cd "$app_dir"
+          run_lifecycle() {
+            sudo -u omi-plugin-test env \
+              OMI_NATIVE_INSTALL_TEST=1 OMI_NATIVE_TEST_APP="$app_dir" \
+              OMI_BASELINE_ARCHIVE="$1" PKP_TEST_PACKAGE_ARCHIVE="$candidate" \
+              php omi-native-lifecycle.php "$2"
+          }
+          run_lifecycle "$candidate" initialize
+          for version in 1.6.0 1.7.0; do
+            baseline="$package_dir/studioIntegration-omp-$version.tar.gz"
+            run_lifecycle "$baseline" install
+            run_lifecycle "$baseline" upgrade
+          done
+          run_lifecycle "$candidate" install-candidate
+          run_lifecycle "$candidate" settings
+          run_lifecycle "$candidate" permissions

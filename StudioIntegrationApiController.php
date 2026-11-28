@@ -295,20 +295,20 @@ class StudioIntegrationApiController extends PKPBaseController
     public function publicationArtifact(IlluminateRequest $input): JsonResponse
     {
         $data = $input->validate([
-            'action' => 'required|in:inspect,transfer',
+            'action' => 'required|in:inspect,validate,transfer',
             'submissionId' => 'required|integer|min:1',
             'manuscriptId' => 'required|string|max:128',
-            'publicationId' => 'required_if:action,transfer|integer|min:1',
+            'publicationId' => 'required_if:action,transfer,validate|integer|min:1',
             'expectedInstallationId' => 'required_with:expectedContextId|string|max:255',
             'expectedContextId' => 'required_with:expectedInstallationId|integer|min:1',
             'expectedWorkflowToken' => 'sometimes|string|regex:/^[a-f0-9]{64}$/',
-            'locale' => 'required_if:action,transfer|string|max:32',
-            'genreId' => 'required_if:action,transfer|integer|min:1',
-            'format' => 'required_if:action,transfer|in:html,jats,pdf-print,pdf-interactive,epub',
-            'mediaType' => 'required_if:action,transfer|string|max:128',
-            'fileName' => 'required_if:action,transfer|string|max:255',
-            'artifactBase64' => 'required_if:action,transfer|string|max:90000000',
-            'build' => 'required_if:action,transfer|array',
+            'locale' => 'required_if:action,transfer,validate|string|max:32',
+            'genreId' => 'required_if:action,transfer,validate|integer|min:1',
+            'format' => 'required_if:action,transfer,validate|in:html,jats,pdf-print,pdf-interactive,epub',
+            'mediaType' => 'required_if:action,transfer,validate|string|max:128',
+            'fileName' => 'required_if:action,transfer,validate|string|max:255',
+            'artifactBase64' => 'required_if:action,transfer,validate|string|max:90000000',
+            'build' => 'required_if:action,transfer,validate|array',
             'confirmed' => 'required_if:action,transfer|accepted',
         ]);
 
@@ -325,11 +325,14 @@ class StudioIntegrationApiController extends PKPBaseController
 
         $installationId = $this->plugin->getInstallationId($context->getId(), $request);
         $contextId = (int)$context->getId();
+        if ($data['action'] === 'validate' && (!isset($data['expectedInstallationId'], $data['expectedContextId'], $data['expectedWorkflowToken'], $data['publicationId']))) {
+            return $this->error('publication_target_mismatch', 'Bound OMP validation requires an inspected publication.', 409);
+        }
         if (isset($data['expectedInstallationId']) &&
             (!hash_equals($installationId, $data['expectedInstallationId'])
                 || $contextId !== (int)$data['expectedContextId']
                 || !isset($data['publicationId'])
-                || ($data['action'] === 'transfer' && !isset($data['expectedWorkflowToken'])))) {
+                || ($data['action'] !== 'inspect' && !isset($data['expectedWorkflowToken'])))) {
             return $this->error('publication_target_mismatch', 'An exact OMP installation, press, publication and inspected workflow are required.', 409);
         }
         $submissionId = (int)$data['submissionId'];
@@ -479,6 +482,25 @@ class StudioIntegrationApiController extends PKPBaseController
                 $e->getMessage(),
                 422
             );
+        }
+
+        // Validate all staged bytes without creating files, representations or proofs.
+        if ($data['action'] === 'validate') {
+            return response()->json([
+                'protocol' => 'omi-publication-artifact-validation/1',
+                'installationId' => $installationId,
+                'contextId' => $contextId,
+                'submissionId' => $submissionId,
+                'publicationId' => (int)$publication->getId(),
+                'workflowToken' => $inspectedToken,
+                'format' => $data['format'],
+                'mediaType' => $artifact['mediaType'],
+                'artifactFileName' => $artifact['fileName'],
+                'sha256' => $artifact['sha256'],
+                'buildId' => $artifact['buildId'],
+                'validated' => true,
+                'published' => false,
+            ])->header('Cache-Control', 'private, no-store');
         }
 
         $storedName =

@@ -37,6 +37,9 @@ jobs:
       - name: Check native installer package integrity
         run: php tests/package-integrity.php
 
+      - name: Check runtime installation protection
+        run: php tests/runtime-installation-protection.php
+
       - name: Check isolated plugin helper loading
         run: php tests/plugin-class-loading.php
 

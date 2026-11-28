@@ -30,3 +30,6 @@ msgstr "A Stúdió megnyitása…"
 
 msgid "plugins.generic.studioIntegration.settings.enableVolumeLauncher"
 msgstr "Kísérleti teljeskötet-indító engedélyezése (kompatibilis Stúdió szükséges)"
+
+msgid "plugins.generic.studioIntegration.settings.installationIncomplete"
+msgstr "Az OMP-integrációs bővítmény telepítése hiányos, vagy egyes fájlok nem olvashatók. A rendszergazda ellenőrizze a jogosultságokat, és telepítse újra a teljes kiadási csomagot."

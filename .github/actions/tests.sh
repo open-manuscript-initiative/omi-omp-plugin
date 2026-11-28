@@ -60,5 +60,7 @@ foreach ($pluginFiles as $file => $className) {
     }
 }
 
-echo "OMP discovered the plugin and loaded its integration classes successfully.\n";
+require_once $plugin->getPluginPath() . '/PackageIntegrity.php';
+\APP\plugins\generic\studioIntegration\PackageIntegrity::assertComplete($plugin->getPluginPath());
+echo "OMP discovered the plugin, loaded its integration classes and verified the installed package files successfully.\n";
 PHP

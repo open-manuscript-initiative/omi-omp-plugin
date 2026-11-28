@@ -4,7 +4,9 @@ namespace APP\plugins\generic\studioIntegration;
 use APP\handler\Handler;
 use PKP\core\JSONMessage;
 
-require_once __DIR__ . '/bootstrap.php';
+if (is_readable(__DIR__ . '/bootstrap.php')) {
+    require_once __DIR__ . '/bootstrap.php';
+}
 
 class StudioIntegrationApiHandler extends Handler
 {
@@ -18,6 +20,15 @@ class StudioIntegrationApiHandler extends Handler
 
     public function launch(array $args, $request)
     {
+        $error = method_exists($this->plugin, 'getInstallationError')
+            ? $this->plugin->getInstallationError()
+            : ['code' => 'PLUGIN_INSTALLATION_INCOMPLETE', 'message' => 'The OMP integration files are from different versions. Reinstall the complete release package.'];
+        if ($error) {
+            header('Cache-Control: private, no-store');
+            http_response_code(503);
+            return new JSONMessage(false, ['error' => $error]);
+        }
+
         $submissionId = filter_var(
             $request->getUserVar('submissionId'),
             FILTER_VALIDATE_INT,

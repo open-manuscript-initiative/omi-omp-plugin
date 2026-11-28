@@ -1,7 +1,8 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.4.1';
+  var VERSION = '1.4.2';
+  var NOTICE_ID = 'omi-studio-installation-notice';
   var GLOBAL_KEY = '__OMI_STUDIO_LAUNCHER__';
   var LAUNCHER_ID = 'omi-studio-launcher';
   var VOLUME_ID = 'omi-studio-volume-launcher';
@@ -59,6 +60,8 @@
   function removeLauncher() {
     var existing = getLauncher();
     if (existing) existing.remove();
+    var notice = document.getElementById(NOTICE_ID);
+    if (notice) notice.remove();
   }
 
   function createDirectLaunchUrl(config, submissionId, mode) {
@@ -89,6 +92,17 @@
     button.setAttribute('aria-label', label);
     button.dataset.omiStudioLauncherVersion = VERSION;
     button.dataset.omiSubmissionId = submissionId;
+    button.dataset.omiInstallationError = config.installationError || '';
+    if (config.installationError) {
+      button.disabled = true;
+      button.setAttribute('aria-describedby', NOTICE_ID);
+      var notice = document.createElement('div');
+      notice.id = NOTICE_ID;
+      notice.className = 'omi-studio-installation-notice';
+      notice.setAttribute('role', 'alert');
+      notice.textContent = config.installationError;
+      document.body.appendChild(notice);
+    }
 
     button.addEventListener('pointerdown', function (event) {
       event.stopPropagation();
@@ -116,7 +130,7 @@
   }
 
   function checkVolume(config, submissionId) {
-    if (!config.volumeEnabled || !submissionId) {
+    if (config.installationError || !config.volumeEnabled || !submissionId) {
       volumeRequest += 1;
       checkedVolume = null;
       removeVolume();
@@ -158,7 +172,8 @@
 
     var existing = getLauncher();
     var existingMatches = isCurrentLauncher(existing) &&
-      existing.dataset.omiSubmissionId === submissionId;
+      existing.dataset.omiSubmissionId === submissionId &&
+      existing.dataset.omiInstallationError === (config.installationError || '');
 
     if (existingMatches) {
       lastSubmissionId = submissionId;

@@ -48,6 +48,10 @@ Do not expose the shared secret in client-side configuration or logs.
 
 Use the release package matching the supported OMP branch. Back up the OMP database and files before application/plugin upgrades as required by normal PKP administration practice.
 
+The native PKP `install.xml` and `upgrade.xml` callbacks check the required OMP runtime files, templates, assets and locales for missing, empty or unreadable content before a successful plugin version is recorded. The PHP process needs write access during native installation or upgrade; a complete read-only runtime tree is supported. An incomplete package must be reinstalled from the complete release archive after the administrator corrects permissions. If PKP cannot copy or execute the descriptors themselves, this guard cannot intercept the failure. It checks file presence/readability, not content hashes or all mixed-version files. It does not change permissions automatically.
+
+When the plugin entry points remain loadable, a missing required runtime file disables manuscript launch and returns `PLUGIN_INSTALLATION_INCOMPLETE` (HTTP 503) from integration API requests. The settings dialog shows a localized warning and prevents writes; if the settings form or template is unavailable it displays a diagnostic instead. The launcher is disabled when its assets are available. Detailed errors are written to the PHP administrator log; public errors omit filesystem paths. The OMP core still owns permissions and the workflow. Missing primary entry points or a failure before plugin discovery may instead leave a route unavailable; no plugin can intercept every such failure. A fresh request after restoring the package is required; stale pages should be reloaded.
+
 The plugin does not install independent database tables. Review forms, review comments, assignments, revisions and files remain native OMP/PKP records.
 
 ## Workflow behavior
@@ -65,3 +69,7 @@ The official PKP Plugin Gallery is a separate distribution channel. Until a rele
 ## Security
 
 Studio must never receive direct OMP database credentials or filesystem access. All exchange occurs through OMP application-level endpoints and PKP authorization objects. See `SECURITY.md` for details.
+
+### Native lifecycle CI
+
+The OMP 3.5.0-4/-5/-6 compatibility matrix exercises a disposable local `omp-ci` database and a separate unprivileged OS user. It installs the candidate via PKP's extensionless-upload path, tests upgrades from source packages rebuilt from the exact v1.6.0 and v1.7.0 tag commits, checks installed versions, file SHA-256 and ownership, renders settings and tests permission denial and recovery. Loopback HTTP tests use two artificial host names and root/subdirectory layouts, verify native and primary routes, exact assets, unsigned rejection, a signed nonexistent submission, and controlled failure/recovery with an unreadable adapter. These are CI fixtures, not Plesk or production certification. Historical packages are reconstructed from pinned source, not byte-for-byte verified published archives.

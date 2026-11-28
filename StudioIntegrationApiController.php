@@ -32,7 +32,9 @@ use PKP\submission\SubmissionComment;
 use PKP\submission\reviewAssignment\ReviewAssignment;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
-require_once __DIR__ . '/bootstrap.php';
+if (is_readable(__DIR__ . '/bootstrap.php')) {
+    require_once __DIR__ . '/bootstrap.php';
+}
 
 class StudioIntegrationApiController extends PKPBaseController
 {
@@ -49,7 +51,7 @@ class StudioIntegrationApiController extends PKPBaseController
 
     public function getRouteGroupMiddleware(): array
     {
-        return ['has.context'];
+        return ['has.context', EnsureCompleteInstallation::class];
     }
 
     public function getGroupRoutes(): void
@@ -98,7 +100,15 @@ class StudioIntegrationApiController extends PKPBaseController
         // PKP 3.5 requirement that a plugin registers each handler path once.
         // The native controller contributes routes to this already-active route
         // group but is not independently registered with APIRouter.
-        (new StudioIntegrationNativeApiController($this->plugin))->getGroupRoutes();
+        if (class_exists(StudioIntegrationNativeApiController::class, false)) {
+            (new StudioIntegrationNativeApiController($this->plugin))->getGroupRoutes();
+        } else {
+            // No native controller is callable. The group middleware rejects
+            // incomplete installs, including requests to missing native paths.
+            Route::any('{unavailablePath}', static fn () => response()->json([
+                'error' => ['code' => 'PLUGIN_INSTALLATION_INCOMPLETE', 'message' => 'The OMP native integration controller is unavailable.'],
+            ], 503))->where('unavailablePath', '.*')->name('api.omiIntegration.unavailable');
+        }
     }
 
     /**
@@ -2438,5 +2448,22 @@ class StudioIntegrationApiController extends PKPBaseController
     private function error(string $code, string $message, int $status, array $extra = []): JsonResponse
     {
         return response()->json(['error' => array_merge(['code' => $code, 'message' => $message], $extra)], $status);
+    }
+}
+
+
+/** Named middleware: PKP inspects middleware as class-name strings. */
+final class EnsureCompleteInstallation
+{
+    public function handle(IlluminateRequest $request, \Closure $next): mixed
+    {
+        $plugin = PluginRegistry::getPlugin('generic', 'studiointegrationplugin');
+        $error = $plugin && method_exists($plugin, 'getInstallationError')
+            ? $plugin->getInstallationError()
+            : ['code' => 'PLUGIN_INSTALLATION_INCOMPLETE', 'message' => 'The OMP integration files are from different versions. Reinstall the complete release package.'];
+        if ($error) {
+            return response()->json(['error' => $error], 503)->header('Cache-Control', 'private, no-store');
+        }
+        return $next($request);
     }
 }

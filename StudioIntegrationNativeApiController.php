@@ -34,7 +34,9 @@ use PKP\submissionFile\SubmissionFile;
  * hasCustomizableReviewerRecommendation() exists on APP\core\Application,
  * so capability detection is feature-gated and defaults to false.
  */
-require_once __DIR__ . '/bootstrap.php';
+if (is_readable(__DIR__ . '/bootstrap.php')) {
+    require_once __DIR__ . '/bootstrap.php';
+}
 
 class StudioIntegrationNativeApiController extends PKPBaseController
 {

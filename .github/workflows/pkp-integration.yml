@@ -101,6 +101,7 @@ jobs:
             rm -rf "$package_dir/studioIntegration"
           done
           cp .github/actions/native-lifecycle.php "$app_dir/omi-native-lifecycle.php"
+          cp .github/actions/http-portability.sh "$app_dir/omi-http-portability.sh"
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin omi-plugin-test
           sudo chmod o+x "$HOME" "$RUNNER_TEMP"
           sudo chown -R omi-plugin-test "$app_dir"
@@ -121,3 +122,6 @@ jobs:
           run_lifecycle "$candidate" install-candidate
           run_lifecycle "$candidate" settings
           run_lifecycle "$candidate" permissions
+          sudo -u omi-plugin-test env \
+            OMI_NATIVE_INSTALL_TEST=1 OMI_NATIVE_TEST_APP="$app_dir" \
+            bash omi-http-portability.sh

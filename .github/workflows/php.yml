@@ -34,6 +34,9 @@ jobs:
           coverage: none
           extensions: mbstring, xml, zip
 
+      - name: Check native installer package integrity
+        run: php tests/package-integrity.php
+
       - name: Check isolated plugin helper loading
         run: php tests/plugin-class-loading.php
 
@@ -107,6 +110,10 @@ jobs:
           required=(
             version.xml
             bootstrap.php
+            install.xml
+            upgrade.xml
+            PackageIntegrity.php
+            tests/package-integrity.php
             tests/plugin-class-loading.php
             LICENSE
             README.md

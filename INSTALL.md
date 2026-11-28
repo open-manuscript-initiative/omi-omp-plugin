@@ -69,3 +69,7 @@ The official PKP Plugin Gallery is a separate distribution channel. Until a rele
 ## Security
 
 Studio must never receive direct OMP database credentials or filesystem access. All exchange occurs through OMP application-level endpoints and PKP authorization objects. See `SECURITY.md` for details.
+
+### Native lifecycle CI
+
+The OMP 3.5.0-4/-5/-6 compatibility matrix exercises a disposable local `omp-ci` database and a separate unprivileged OS user. It installs the candidate via PKP's extensionless-upload path, tests upgrades from source packages rebuilt from the exact v1.6.0 and v1.7.0 tag commits, checks installed versions, file SHA-256 and ownership, renders settings and tests permission denial and recovery. Loopback HTTP tests use two artificial host names and root/subdirectory layouts, verify native and primary routes, exact assets, unsigned rejection, a signed nonexistent submission, and controlled failure/recovery with an unreadable adapter. These are CI fixtures, not Plesk or production certification. Historical packages are reconstructed from pinned source, not byte-for-byte verified published archives.

@@ -48,6 +48,8 @@ Do not expose the shared secret in client-side configuration or logs.
 
 Use the release package matching the supported OMP branch. Back up the OMP database and files before application/plugin upgrades as required by normal PKP administration practice.
 
+The native PKP `install.xml` and `upgrade.xml` callbacks check the required OMP runtime files, templates, assets and locales for missing, empty or unreadable content before a successful plugin version is recorded. The PHP process needs write access during native installation or upgrade; a complete read-only runtime tree is supported. An incomplete package must be reinstalled from the complete release archive after the administrator corrects permissions. If PKP cannot copy or execute the descriptors themselves, this guard cannot intercept the failure. It checks file presence/readability, not content hashes or all mixed-version files. It does not change permissions automatically.
+
 The plugin does not install independent database tables. Review forms, review comments, assignments, revisions and files remain native OMP/PKP records.
 
 ## Workflow behavior

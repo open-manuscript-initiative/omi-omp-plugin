@@ -17,11 +17,45 @@ use PKP\plugins\Hook;
 use PKP\security\Role;
 use PKP\submission\reviewAssignment\ReviewAssignment;
 
-require_once __DIR__ . '/bootstrap.php';
+if (is_readable(__DIR__ . '/bootstrap.php')) {
+    require_once __DIR__ . '/bootstrap.php';
+}
 
 class StudioIntegrationPlugin extends GenericPlugin
 {
     private bool $assetsInjected = false;
+
+    private static function readableFile(string $relative): bool
+    {
+        $path = __DIR__ . '/' . $relative;
+        clearstatcache(true, $path);
+        return is_file($path) && is_readable($path) && filesize($path) > 0;
+    }
+
+    public function getInstallationError(): ?array
+    {
+        try {
+            if (!self::readableFile('PackageIntegrity.php')) {
+                throw new \RuntimeException('Missing, empty or unreadable OMP PackageIntegrity.php');
+            }
+            require_once __DIR__ . '/PackageIntegrity.php';
+            PackageIntegrity::assertComplete(__DIR__);
+            return null;
+        } catch (\Throwable $error) {
+            error_log('OMI OMP installation: ' . $error->getMessage());
+        }
+        return [
+            'code' => 'PLUGIN_INSTALLATION_INCOMPLETE',
+            'message' => 'The OMP integration plugin installation is incomplete or unreadable. Ask the OMP administrator to check permissions and reinstall the complete release package.',
+        ];
+    }
+
+    private function installationErrorHtml(): string
+    {
+        $message = htmlspecialchars(__('plugins.generic.studioIntegration.settings.installationIncomplete'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return '<div class="pkp_notification" role="alert"><p>' . $message
+            . '</p><p><code>PLUGIN_INSTALLATION_INCOMPLETE</code></p></div>';
+    }
 
     public function register($category, $path, $mainContextId = null)
     {
@@ -69,9 +103,29 @@ class StudioIntegrationPlugin extends GenericPlugin
         if ($request->getUserVar('verb') !== 'settings') {
             return parent::manage($args, $request);
         }
+        $installationError = $this->getInstallationError();
+        if ($installationError && $request->getUserVar('save')) {
+            return new JSONMessage(false, $this->installationErrorHtml());
+        }
+        foreach (['classes/StudioIntegrationSettingsForm.php', 'templates/settings.tpl'] as $file) {
+            if (!self::readableFile($file)) {
+                return new JSONMessage(true, $this->installationErrorHtml());
+            }
+        }
+        try {
+            require_once __DIR__ . '/classes/StudioIntegrationSettingsForm.php';
+            if (!class_exists(StudioIntegrationSettingsForm::class, false)) {
+                throw new \RuntimeException('OMP settings class missing');
+            }
+        } catch (\Throwable $error) {
+            error_log('OMI OMP settings: ' . $error->getMessage());
+            return new JSONMessage(true, $this->installationErrorHtml());
+        }
         $context = $request->getContext();
         $contextId = $context ? $context->getId() : PKPApplication::SITE_CONTEXT_ID;
         $form = new StudioIntegrationSettingsForm($this, $contextId);
+        $form->setData('installationIncomplete', $installationError !== null);
+        $form->setData('installationErrorMessage', $installationError ? __('plugins.generic.studioIntegration.settings.installationIncomplete') : '');
         if ($request->getUserVar('save')) {
             $form->readInputData();
             if ($form->validate()) {
@@ -89,6 +143,10 @@ class StudioIntegrationPlugin extends GenericPlugin
         $page = &$args[0];
         $handler = &$args[3];
         if ($page !== 'omiIntegration') return false;
+        if (!self::readableFile('StudioIntegrationApiHandler.php')) {
+            $this->getInstallationError();
+            return false;
+        }
         require_once(__DIR__ . '/StudioIntegrationApiHandler.php');
         $handler = new StudioIntegrationApiHandler($this);
         return true;
@@ -96,8 +154,14 @@ class StudioIntegrationPlugin extends GenericPlugin
 
     public function registerApiController(string $hookName, APIRouter $apiRouter): bool
     {
+        if (!self::readableFile('StudioIntegrationApiController.php')) {
+            $this->getInstallationError();
+            return Hook::CONTINUE;
+        }
         require_once(__DIR__ . '/StudioIntegrationApiController.php');
-        require_once(__DIR__ . '/StudioIntegrationNativeApiController.php');
+        if (self::readableFile('StudioIntegrationNativeApiController.php')) {
+            require_once(__DIR__ . '/StudioIntegrationNativeApiController.php');
+        }
 
         // PKP 3.5 rejects duplicate plugin API handler paths. Both the legacy
         // and OMP-native route sets intentionally live under /omi-integration,
@@ -127,6 +191,7 @@ class StudioIntegrationPlugin extends GenericPlugin
             return false;
         }
 
+        $installationError = $this->getInstallationError();
         $launchMode = $this->resolveLaunchMode(
             $request,
             $requestedPage === 'reviewer' ? 'review' : 'auto'
@@ -136,7 +201,7 @@ class StudioIntegrationPlugin extends GenericPlugin
         if ($studioUrl === '') {
             return false;
         }
-        if ($this->getSharedSecret($contextId) === '') {
+        if (!$installationError && $this->getSharedSecret($contextId) === '') {
             return false;
         }
 
@@ -151,8 +216,9 @@ class StudioIntegrationPlugin extends GenericPlugin
         $config = json_encode([
             'launchEndpoint' => $launchEndpoint,
             'mode' => $launchMode,
+            'installationError' => $installationError ? __('plugins.generic.studioIntegration.settings.installationIncomplete') : null,
             'label' => __('plugins.generic.studioIntegration.openInStudio'),
-            'volumeEnabled' => $requestedPage === 'workflow' && $launchMode === 'editor'
+            'volumeEnabled' => !$installationError && $requestedPage === 'workflow' && $launchMode === 'editor'
                 && $this->volumeLauncherEnabled($context, $user),
             'volumeLabel' => __('plugins.generic.studioIntegration.openVolumeInStudio'),
             'openingLabel' => __('plugins.generic.studioIntegration.openingStudio'),
@@ -168,13 +234,13 @@ class StudioIntegrationPlugin extends GenericPlugin
             ['contexts' => ['backend']]
         );
         $templateMgr->addJavaScript(
-            'studioIntegrationLauncher141',
-            $pluginBase . '/js/studioIntegration.js?v=1.4.1',
+            'studioIntegrationLauncher142',
+            $pluginBase . '/js/studioIntegration.js?v=1.4.2',
             ['contexts' => ['backend']]
         );
         $templateMgr->addStyleSheet(
-            'studioIntegrationLauncher141',
-            $pluginBase . '/css/studioIntegration.css?v=1.4.1',
+            'studioIntegrationLauncher142',
+            $pluginBase . '/css/studioIntegration.css?v=1.4.2',
             ['contexts' => ['backend']]
         );
 
@@ -196,6 +262,7 @@ class StudioIntegrationPlugin extends GenericPlugin
 
     public function createLaunchUrl($request, int $submissionId, string $mode = 'editor'): ?string
     {
+        if ($this->getInstallationError()) return null;
         $context = $request->getContext();
         $user = $request->getUser();
         if (!$context || !$user || $submissionId < 1) return null;
@@ -297,6 +364,7 @@ class StudioIntegrationPlugin extends GenericPlugin
     /** Separate read-only assertion; never reuse the ordinary editor or review grant. */
     public function createVolumeLaunchUrl($request, int $submissionId): ?string
     {
+        if ($this->getInstallationError()) return null;
         $context = $request->getContext();
         $user = $request->getUser();
         $target = $this->volumeImportTarget($context, $user, $submissionId);
@@ -336,6 +404,7 @@ class StudioIntegrationPlugin extends GenericPlugin
 
     public function createReviewerLaunchUrl($request, int $submissionId): ?string
     {
+        if ($this->getInstallationError()) return null;
         $context = $request->getContext();
         $user = $request->getUser();
         if (!$context || !$user || $submissionId < 1) return null;

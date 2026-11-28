@@ -64,3 +64,17 @@
 }
 .omi-studio-launcher--volume:hover,
 .omi-studio-launcher--volume:focus { background: #00443f !important; }
+
+.omi-studio-installation-notice {
+  position: fixed;
+  top: 5rem;
+  left: 1rem;
+  z-index: 9999;
+  max-width: min(28rem, calc(100vw - 2rem));
+  padding: .75rem;
+  background: #fff;
+  color: #572b00;
+  border: 1px solid #9a6700;
+  border-radius: .25rem;
+  overflow-wrap: anywhere;
+}

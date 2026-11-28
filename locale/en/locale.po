@@ -30,3 +30,6 @@ msgstr "Opening Studio…"
 
 msgid "plugins.generic.studioIntegration.settings.enableVolumeLauncher"
 msgstr "Enable experimental complete-volume launcher (requires a compatible Studio)"
+
+msgid "plugins.generic.studioIntegration.settings.installationIncomplete"
+msgstr "The OMP integration plugin is incomplete or unreadable. Ask the administrator to check permissions and reinstall the complete release package."

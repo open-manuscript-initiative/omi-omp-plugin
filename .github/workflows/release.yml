@@ -114,6 +114,9 @@ jobs:
           required=(
             version.xml
             bootstrap.php
+            install.xml
+            upgrade.xml
+            PackageIntegrity.php
             LICENSE
             README.md
             INSTALL.md
@@ -176,6 +179,17 @@ jobs:
           done
           unzip -p "dist/${PACKAGE}.zip" studioIntegration/version.xml | grep -F "<release>${VERSION}.0</release>"
           tar -xOzf "dist/${PACKAGE}.tar.gz" studioIntegration/version.xml | grep -F "<release>${VERSION}.0</release>"
+          # Validate actual unpacked archives, not only the source checkout.
+          for format in zip tar.gz; do
+            unpacked="$(mktemp -d)"
+            if [[ "$format" == zip ]]; then
+              unzip -q "dist/${PACKAGE}.zip" -d "$unpacked"
+            else
+              tar -xzf "dist/${PACKAGE}.tar.gz" -C "$unpacked"
+            fi
+            php "$unpacked/studioIntegration/tests/package-integrity.php"
+            rm -rf "$unpacked"
+          done
           test -s dist/SHA256SUMS.txt
           test -s dist/MD5SUMS.txt
 

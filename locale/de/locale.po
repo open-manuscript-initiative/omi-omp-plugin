@@ -30,3 +30,6 @@ msgstr "Studio wird geöffnet…"
 
 msgid "plugins.generic.studioIntegration.settings.enableVolumeLauncher"
 msgstr "Experimentellen Bandimport aktivieren (kompatibles Studio erforderlich)"
+
+msgid "plugins.generic.studioIntegration.settings.installationIncomplete"
+msgstr "Das OMP-Integrationsplugin ist unvollständig oder nicht lesbar. Die Administration muss die Berechtigungen prüfen und das vollständige Paket erneut installieren."

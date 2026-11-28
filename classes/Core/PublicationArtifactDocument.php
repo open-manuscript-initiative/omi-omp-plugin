@@ -278,10 +278,14 @@ final class PublicationArtifactDocument
                 $images[$href] = true;
             }
             if ($items->length !== count($expected)) throw new InvalidArgumentException('Invalid EPUB manifest.');
+            $coverImages = 0;
             foreach ($items as $item) {
                 $id = $item->getAttribute('id');
+                $properties = $item->getAttribute('properties');
+                $isCover = $properties === 'cover-image' && isset($images[$item->getAttribute('href')]);
+                if ($isCover && ++$coverImages > 1) throw new InvalidArgumentException('Multiple EPUB cover images.');
                 if (!isset($expected[$id]) || $expected[$id] !== [$item->getAttribute('href'), $item->getAttribute('media-type')] ||
-                    ($id === 'nav' ? $item->getAttribute('properties') !== 'nav' : $item->getAttribute('properties') !== '')) {
+                    ($id === 'nav' ? $properties !== 'nav' : ($properties !== '' && !$isCover))) {
                     throw new InvalidArgumentException('Unsupported EPUB resource.');
                 }
                 unset($expected[$id]);

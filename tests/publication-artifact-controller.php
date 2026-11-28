@@ -23,6 +23,8 @@ $required = [
     "'expectedWorkflowToken' =>",
     "'publication_target_mismatch'",
     "'publication_workflow_changed'",
+    "omi-publication-artifact-validation/1",
+    "'validated' => true",
     "'workflowToken' => \$inspectedToken",
     "hash_equals(\$workflowToken(\$submission, \$publication), \$data['expectedWorkflowToken'])",
     "'formatAvailableByDefault' => false",

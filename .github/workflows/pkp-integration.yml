@@ -100,6 +100,48 @@ jobs:
             tar -czf "$package_dir/studioIntegration-omp-$version.tar.gz" -C "$package_dir" studioIntegration
             rm -rf "$package_dir/studioIntegration"
           done
+          # PKP's prepare-tests action creates the DB/user but copies a template
+          # whose [database] values remain placeholders until installation.
+          # Set only the disposable CI connection, retaining the PHP safety guard.
+          python3 - "$app_dir/config.inc.php" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text()
+          match = re.search(r'(?ms)^\[database\]\s*\n(.*?)(?=^\[|\Z)', text)
+          if not match:
+              raise RuntimeError('Missing database section in disposable PKP config')
+          section = match.group(1)
+          for key, value in {'driver': 'mysqli', 'host': 'localhost', 'username': 'omp-ci', 'password': 'omp-ci', 'name': 'omp-ci'}.items():
+              section, count = re.subn(r'(?m)^' + key + r'\s*=.*
+          cp .github/actions/http-portability.sh "$app_dir/omi-http-portability.sh"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin omi-plugin-test
+          sudo chmod o+x "$HOME" "$RUNNER_TEMP"
+          sudo chown -R omi-plugin-test "$app_dir"
+          chmod -R a+rX "$package_dir"
+          cd "$app_dir"
+          run_lifecycle() {
+            sudo -u omi-plugin-test env \
+              OMI_NATIVE_INSTALL_TEST=1 OMI_NATIVE_TEST_APP="$app_dir" \
+              OMI_BASELINE_ARCHIVE="$1" PKP_TEST_PACKAGE_ARCHIVE="$candidate" \
+              php omi-native-lifecycle.php "$2"
+          }
+          run_lifecycle "$candidate" initialize
+          for version in 1.6.0 1.7.0; do
+            baseline="$package_dir/studioIntegration-omp-$version.tar.gz"
+            run_lifecycle "$baseline" install
+            run_lifecycle "$baseline" upgrade
+          done
+          run_lifecycle "$candidate" install-candidate
+          run_lifecycle "$candidate" settings
+          run_lifecycle "$candidate" permissions
+          sudo -u omi-plugin-test env \
+            OMI_NATIVE_INSTALL_TEST=1 OMI_NATIVE_TEST_APP="$app_dir" \
+            bash omi-http-portability.sh
+, key + ' = ' + value, section)
+              if count != 1:
+                  raise RuntimeError('Expected exactly one database setting: ' + key)
+          path.write_text(text[:match.start(1)] + section + text[match.end(1):])
+          PY
           cp .github/actions/native-lifecycle.php "$app_dir/omi-native-lifecycle.php"
           cp .github/actions/http-portability.sh "$app_dir/omi-http-portability.sh"
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin omi-plugin-test

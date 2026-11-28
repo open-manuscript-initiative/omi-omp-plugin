@@ -305,17 +305,23 @@ class StudioIntegrationApiController extends PKPBaseController
     public function publicationArtifact(IlluminateRequest $input): JsonResponse
     {
         $data = $input->validate([
-            'action' => 'required|in:inspect,transfer',
+            'action' => 'required|in:inspect,validate,transfer',
             'submissionId' => 'required|integer|min:1',
             'manuscriptId' => 'required|string|max:128',
-            'publicationId' => 'required_if:action,transfer|integer|min:1',
-            'locale' => 'required_if:action,transfer|string|max:32',
-            'genreId' => 'required_if:action,transfer|integer|min:1',
-            'format' => 'required_if:action,transfer|in:html,jats,pdf-print,pdf-interactive,epub',
-            'mediaType' => 'required_if:action,transfer|string|max:128',
-            'fileName' => 'required_if:action,transfer|string|max:255',
-            'artifactBase64' => 'required_if:action,transfer|string|max:90000000',
-            'build' => 'required_if:action,transfer|array',
+            'publicationId' => 'required_if:action,transfer,validate|integer|min:1',
+            'expectedInstallationId' => 'required_with:expectedContextId|string|max:255',
+            'expectedContextId' => 'required_with:expectedInstallationId|integer|min:1',
+            'expectedWorkflowToken' => 'sometimes|string|regex:/^[a-f0-9]{64}$/',
+            'chapterId' => 'sometimes|integer|min:1',
+            'expectedSourceChapterId' => 'sometimes|nullable|integer|min:1',
+            'chapterPublicationFormatId' => 'required_with:chapterId|integer|min:1',
+            'locale' => 'required_if:action,transfer,validate|string|max:32',
+            'genreId' => 'required_if:action,transfer,validate|integer|min:1',
+            'format' => 'required_if:action,transfer,validate|in:html,jats,pdf-print,pdf-interactive,epub',
+            'mediaType' => 'required_if:action,transfer,validate|string|max:128',
+            'fileName' => 'required_if:action,transfer,validate|string|max:255',
+            'artifactBase64' => 'required_if:action,transfer,validate|string|max:90000000',
+            'build' => 'required_if:action,transfer,validate|array',
             'confirmed' => 'required_if:action,transfer|accepted',
         ]);
 
@@ -330,7 +336,62 @@ class StudioIntegrationApiController extends PKPBaseController
             );
         }
 
+        $installationId = $this->plugin->getInstallationId($context->getId(), $request);
+        $contextId = (int)$context->getId();
+        if ($data['action'] === 'validate' && (!isset($data['expectedInstallationId'], $data['expectedContextId'], $data['expectedWorkflowToken'], $data['publicationId']))) {
+            return $this->error('publication_target_mismatch', 'Bound OMP validation requires an inspected publication.', 409);
+        }
+        if (isset($data['expectedInstallationId']) &&
+            (!hash_equals($installationId, $data['expectedInstallationId'])
+                || $contextId !== (int)$data['expectedContextId']
+                || !isset($data['publicationId'])
+                || ($data['action'] !== 'inspect' && !isset($data['expectedWorkflowToken'])))) {
+            return $this->error('publication_target_mismatch', 'An exact OMP installation, press, publication and inspected workflow are required.', 409);
+        }
+        $chapterScope = isset($data['chapterId']);
+        if (($chapterScope && (!isset($data['expectedInstallationId'], $data['expectedContextId'], $data['publicationId'], $data['chapterPublicationFormatId'])
+                || !array_key_exists('expectedSourceChapterId', $data)
+                || ($data['action'] !== 'inspect' && (!isset($data['expectedWorkflowToken']) || !in_array($data['format'], ['pdf-print', 'html', 'jats'], true)))))
+            || (!$chapterScope && (isset($data['chapterPublicationFormatId']) || array_key_exists('expectedSourceChapterId', $data)))) {
+            return $this->error('chapter_target_mismatch', 'Exact chapter, source chapter and existing native publication format are required.', 409);
+        }
         $submissionId = (int)$data['submissionId'];
+        $chapterDestination = function ($publication) use ($chapterScope, $context, $user, $submissionId, $data): ?array {
+            if (!$chapterScope) return null;
+            if (!Repo::submission()->canEditPublication($submissionId, $user->getId())) abort(403, 'Native publication editing permission required.');
+            $chapter = DAORegistry::getDAO('ChapterDAO')->getChapter((int)$data['chapterId'], (int)$publication->getId());
+            if (!$chapter || (int)$chapter->getData('publicationId') !== (int)$publication->getId()
+                || ($chapter->getSourceChapterId() ? (int)$chapter->getSourceChapterId() : null) !==
+                    ($data['expectedSourceChapterId'] === null ? null : (int)$data['expectedSourceChapterId'])) {
+                abort(409, 'OMP chapter identity changed.');
+            }
+            foreach (Application::getRepresentationDAO()->getByPublicationId((int)$publication->getId(), (int)$context->getId()) as $format) {
+                if ((int)$format->getId() !== (int)$data['chapterPublicationFormatId']) continue;
+                if ($format->getPhysicalFormat() || $format->getIsApproved() || $format->getIsAvailable()) {
+                    abort(409, 'Choose an existing unpublished, unapproved digital publication format.');
+                }
+                return [$chapter, $format];
+            }
+            abort(404, 'Publication format not found in the exact OMP publication.');
+        };
+        // Bind to the native workflow and publication identity, not the list of
+        // proofs: adding another unpublished output must not stale this token.
+        $workflowToken = static function ($submission, $publication) use ($installationId, $contextId, $chapterDestination): string {
+            $destination = $chapterDestination($publication);
+            $chapterState = $destination ? [
+                (int)$destination[0]->getId(), $destination[0]->getSourceChapterId(),
+                $destination[0]->getTitle(), $destination[0]->getSubtitle(), $destination[0]->getAbstract(),
+                $destination[0]->getDoi(), $destination[0]->getPages(),
+                (int)$destination[1]->getId(), $destination[1]->getData('urlPath'),
+                $destination[1]->getPhysicalFormat(), $destination[1]->getIsApproved(), $destination[1]->getIsAvailable(),
+            ] : null;
+            return hash('sha256', json_encode([
+                'omi-omp-publication-target/1', $installationId, $contextId,
+                (int)$submission->getId(), (int)$publication->getId(),
+                $submission->getData('stageId'), $submission->getData('status'),
+                $publication->getData('status'), $publication->getData('lastModified'), $chapterState,
+            ], JSON_THROW_ON_ERROR));
+        };
         $authorize = function () use ($context, $user, $submissionId, $data) {
             $submission = Repo::submission()->get($submissionId);
             if (
@@ -366,6 +427,7 @@ class StudioIntegrationApiController extends PKPBaseController
             if (
                 (int)$submission->getData('stageId') !== WORKFLOW_STAGE_ID_PRODUCTION ||
                 !$publication ||
+                (int)$publication->getData('submissionId') !== $submissionId ||
                 (int)$publication->getData('status') !== Submission::STATUS_QUEUED ||
                 (
                     isset($data['publicationId']) &&
@@ -382,6 +444,10 @@ class StudioIntegrationApiController extends PKPBaseController
         };
 
         [$submission, $publication] = $authorize();
+        $inspectedToken = $workflowToken($submission, $publication);
+        if (isset($data['expectedWorkflowToken']) && !hash_equals($inspectedToken, $data['expectedWorkflowToken'])) {
+            return $this->error('publication_workflow_changed', 'OMP publication workflow changed. Inspect again.', 409);
+        }
 
         $reader = PluginRegistry::getPlugin('generic', 'htmlmonographfileplugin');
         $htmlAvailable = $reader && $reader->getEnabled($context->getId());
@@ -400,11 +466,27 @@ class StudioIntegrationApiController extends PKPBaseController
 
         $locales = array_values($context->getSupportedSubmissionLocales());
 
+        $chapterIdentity = $chapterScope ? [
+            'chapterId' => (int)$data['chapterId'],
+            'sourceChapterId' => $data['expectedSourceChapterId'] === null ? null : (int)$data['expectedSourceChapterId'],
+            'chapterPublicationFormatId' => (int)$data['chapterPublicationFormatId'],
+        ] : [];
         if ($data['action'] === 'inspect') {
+            $chapterProofFormats = [];
+            foreach (Application::getRepresentationDAO()->getByPublicationId((int)$publication->getId(), $contextId) as $nativeFormat) {
+                if (!$nativeFormat->getPhysicalFormat() && !$nativeFormat->getIsApproved() && !$nativeFormat->getIsAvailable()) {
+                    $chapterProofFormats[] = ['id' => (int)$nativeFormat->getId(), 'label' => (string)$nativeFormat->getLocalizedData('name')];
+                }
+            }
             return response()->json([
+                ...$chapterIdentity,
+                'chapterProofFormats' => $chapterProofFormats,
                 'protocol' => PublicationArtifactDocument::PROTOCOL,
                 'submissionId' => $submissionId,
                 'publicationId' => (int)$publication->getId(),
+                'installationId' => $installationId,
+                'contextId' => $contextId,
+                'workflowToken' => $inspectedToken,
                 'title' => $publication->getLocalizedData('title'),
                 'locales' => $locales,
                 'genres' => $genres,
@@ -461,8 +543,28 @@ class StudioIntegrationApiController extends PKPBaseController
             );
         }
 
+        // Validate all staged bytes without creating files, representations or proofs.
+        if ($data['action'] === 'validate') {
+            return response()->json([
+                ...$chapterIdentity,
+                'protocol' => 'omi-publication-artifact-validation/1',
+                'installationId' => $installationId,
+                'contextId' => $contextId,
+                'submissionId' => $submissionId,
+                'publicationId' => (int)$publication->getId(),
+                'workflowToken' => $inspectedToken,
+                'format' => $data['format'],
+                'mediaType' => $artifact['mediaType'],
+                'artifactFileName' => $artifact['fileName'],
+                'sha256' => $artifact['sha256'],
+                'buildId' => $artifact['buildId'],
+                'validated' => true,
+                'published' => false,
+            ])->header('Cache-Control', 'private, no-store');
+        }
+
         $storedName =
-            'omi-' .
+            ($chapterScope ? 'omi-chapter-' . (int)$data['chapterId'] . '-' : 'omi-') .
             preg_replace('/[^a-z0-9]+/i', '-', (string)$data['format']) .
             '-' .
             $artifact['sha256'] .
@@ -506,6 +608,9 @@ class StudioIntegrationApiController extends PKPBaseController
 
             $receipt = DB::transaction(function () use (
                 $authorize,
+                $workflowToken,
+                $chapterDestination,
+                $chapterScope,
                 $submissionId,
                 $data,
                 $path,
@@ -525,11 +630,22 @@ class StudioIntegrationApiController extends PKPBaseController
                     ->lockForUpdate()
                     ->first();
 
+                if ($chapterScope) {
+                    DB::table('submission_chapters')->where('chapter_id', (int)$data['chapterId'])
+                        ->where('publication_id', (int)$data['publicationId'])->lockForUpdate()->first();
+                    DB::table('submission_chapter_settings')->where('chapter_id', (int)$data['chapterId'])->lockForUpdate()->get();
+                    DB::table('publication_formats')->where('publication_format_id', (int)$data['chapterPublicationFormatId'])
+                        ->where('publication_id', (int)$data['publicationId'])->lockForUpdate()->first();
+                }
                 [$submission, $publication] = $authorize();
+                if (isset($data['expectedWorkflowToken']) &&
+                    !hash_equals($workflowToken($submission, $publication), $data['expectedWorkflowToken'])) {
+                    abort(409, 'OMP publication workflow changed. Inspect again.');
+                }
 
                 $publicationFormatDao = Application::getRepresentationDAO();
-                $publicationFormat = null;
-                foreach (
+                $publicationFormat = $chapterScope ? $chapterDestination($publication)[1] : null;
+                if (!$chapterScope) foreach (
                     $publicationFormatDao->getByPublicationId(
                         (int)$publication->getId(),
                         (int)$context->getId()
@@ -558,8 +674,8 @@ class StudioIntegrationApiController extends PKPBaseController
 
                     foreach ($existingProofs as $proof) {
                         if (
-                            (string)$proof->getData('name', (string)$data['locale']) ===
-                            $storedName
+                            (string)$proof->getData('name', (string)$data['locale']) === $storedName &&
+                            ($chapterScope ? (int)$proof->getData('chapterId') === (int)$data['chapterId'] : !$proof->getData('chapterId'))
                         ) {
                             return [
                                 'publicationFormatId' => (int)$publicationFormat->getId(),
@@ -621,6 +737,7 @@ class StudioIntegrationApiController extends PKPBaseController
                 }
 
                 $params = [
+                    ...($chapterScope ? ['chapterId' => (int)$data['chapterId']] : []),
                     'fileId' => $fileId,
                     'submissionId' => $submissionId,
                     'uploaderUserId' => (int)$user->getId(),
@@ -655,6 +772,12 @@ class StudioIntegrationApiController extends PKPBaseController
                 $submissionFileId = Repo::submissionFile()->add(
                     Repo::submissionFile()->newDataObject($params)
                 );
+                if ($chapterScope) {
+                    $stored = Repo::submissionFile()->get((int)$submissionFileId);
+                    if (!$stored || (int)$stored->getData('chapterId') !== (int)$data['chapterId']
+                        || (int)$stored->getData('assocId') !== (int)$data['chapterPublicationFormatId']
+                        || $stored->getData('viewable')) abort(409, 'Native OMP chapter association was not retained.');
+                }
                 $used = true;
 
                 return [
@@ -668,9 +791,12 @@ class StudioIntegrationApiController extends PKPBaseController
             });
 
             return response()->json(array_merge($receipt, [
+                ...$chapterIdentity,
                 'protocol' => PublicationArtifactDocument::PROTOCOL,
                 'submissionId' => $submissionId,
                 'publicationId' => (int)$data['publicationId'],
+                'installationId' => $installationId,
+                'contextId' => $contextId,
                 'format' => $data['format'],
                 'mediaType' => $artifact['mediaType'],
                 'artifactFileName' => $artifact['fileName'],

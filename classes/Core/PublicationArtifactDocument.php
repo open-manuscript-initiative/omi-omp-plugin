@@ -207,13 +207,13 @@ final class PublicationArtifactDocument
                 throw new InvalidArgumentException('Unable to inspect EPUB.');
             }
             $opened = $zip->open(stream_get_meta_data($temporary)['uri'], \ZipArchive::RDONLY | \ZipArchive::CHECKCONS) === true;
-            if (!$opened || ($zip->numFiles < 6 || $zip->numFiles > 106)) throw new InvalidArgumentException('Unsupported Studio EPUB package.');
+            if (!$opened || ($zip->numFiles < 6 || $zip->numFiles > 208)) throw new InvalidArgumentException('Unsupported Studio EPUB package.');
             $required = ['mimetype', 'META-INF/container.xml', 'EPUB/package.opf', 'EPUB/nav.xhtml', 'EPUB/article.xhtml', 'EPUB/styles.css'];
             $contents = [];
             $total = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
-                if (!$stat || (!in_array($stat['name'], $required, true) && !preg_match('/^EPUB\/images\/image-[1-9][0-9]*\.(png|jpg|gif|webp)$/D', $stat['name'])) || isset($contents[$stat['name']]) ||
+                if (!$stat || (!in_array($stat['name'], $required, true) && !preg_match('/^EPUB\/(?:images\/image-[1-9][0-9]*\.(?:png|jpg|gif|webp)|chapter-[1-9][0-9]*\.xhtml|back\.xhtml)$/D', $stat['name'])) || isset($contents[$stat['name']]) ||
                     $stat['size'] < 1 || $stat['size'] > 16777216 ||
                     !in_array($stat['comp_method'], [\ZipArchive::CM_STORE, \ZipArchive::CM_DEFLATE], true) ||
                     ($stat['encryption_method'] ?? 0) !== 0) {
@@ -249,6 +249,21 @@ final class PublicationArtifactDocument
             $items = $opf->getElementsByTagNameNS('http://www.idpf.org/2007/opf', 'item');
             $expected = ['article' => ['article.xhtml', 'application/xhtml+xml'], 'nav' => ['nav.xhtml', 'application/xhtml+xml'], 'css' => ['styles.css', 'text/css']];
             $images = [];
+            $documents = ['article.xhtml' => 'article', 'nav.xhtml' => 'nav'];
+            $chapters = [];
+            foreach ($contents as $name => $value) {
+                if (preg_match('/^EPUB\/(chapter-([1-9][0-9]*)|back)\.xhtml$/D', $name, $match)) {
+                    $id = $match[1];
+                    if ($id !== 'back' && ((int)$match[2] > 100 || strlen($match[2]) > 3)) throw new InvalidArgumentException('Too many EPUB chapters.');
+                    $href = substr($name, 5);
+                    $documents[$href] = $id;
+                    $expected[$id] = [$href, 'application/xhtml+xml'];
+                    if ($id !== 'back') $chapters[(int)$match[2]] = $id;
+                }
+            }
+            ksort($chapters);
+            if ($chapters && array_keys($chapters) !== range(1, count($chapters))) throw new InvalidArgumentException('Non-contiguous EPUB chapter sequence.');
+            if (isset($documents['back.xhtml']) && !$chapters) throw new InvalidArgumentException('Unexpected EPUB back matter.');
             foreach ($contents as $name => $value) {
                 if (!preg_match('/^EPUB\/images\/(image-[1-9][0-9]*)\.(png|jpg|gif|webp)$/D', $name, $matches)) continue;
                 $mediaType = 'image/' . ($matches[2] === 'jpg' ? 'jpeg' : $matches[2]);
@@ -263,30 +278,39 @@ final class PublicationArtifactDocument
                 $images[$href] = true;
             }
             if ($items->length !== count($expected)) throw new InvalidArgumentException('Invalid EPUB manifest.');
+            $coverImages = 0;
             foreach ($items as $item) {
                 $id = $item->getAttribute('id');
+                $properties = $item->getAttribute('properties');
+                $isCover = $properties === 'cover-image' && isset($images[$item->getAttribute('href')]);
+                if ($isCover && ++$coverImages > 1) throw new InvalidArgumentException('Multiple EPUB cover images.');
                 if (!isset($expected[$id]) || $expected[$id] !== [$item->getAttribute('href'), $item->getAttribute('media-type')] ||
-                    ($id === 'nav' ? $item->getAttribute('properties') !== 'nav' : $item->getAttribute('properties') !== '')) {
+                    ($id === 'nav' ? $properties !== 'nav' : ($properties !== '' && !$isCover))) {
                     throw new InvalidArgumentException('Unsupported EPUB resource.');
                 }
                 unset($expected[$id]);
             }
             $spine = $opf->getElementsByTagNameNS('http://www.idpf.org/2007/opf', 'itemref');
-            if ($spine->length !== 1 || $spine->item(0)->getAttribute('idref') !== 'article') throw new InvalidArgumentException('Invalid EPUB spine.');
-            $articleIds = [];
+            $expectedSpine = ['article', ...array_values($chapters), ...(isset($documents['back.xhtml']) ? ['back'] : [])];
+            if ($spine->length !== count($expectedSpine)) throw new InvalidArgumentException('Invalid EPUB spine.');
+            foreach ($spine as $index => $item) {
+                if ($item->getAttribute('idref') !== $expectedSpine[$index] || $item->getAttribute('linear') === 'no') throw new InvalidArgumentException('Invalid EPUB reading order.');
+            }
+            $documentIds = [];
             $links = [];
             $usedImages = [];
-            foreach (['EPUB/nav.xhtml', 'EPUB/article.xhtml'] as $name) {
-                $html = self::epubXml(str_replace('<!DOCTYPE html>', '', $contents[$name]), 'html', 'http://www.w3.org/1999/xhtml');
+            foreach ($documents as $href => $documentId) {
+                $documentIds[$href] = [];
+                $html = self::epubXml(str_replace('<!DOCTYPE html>', '', $contents['EPUB/' . $href]), 'html', 'http://www.w3.org/1999/xhtml');
                 foreach ($html->getElementsByTagName('*') as $element) {
                     if ($element->namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
                         !in_array($element->localName, ['html','head','meta','title','link','body','article','header','footer','section','aside','div','h1','h2','h3','h4','h5','h6','p','span','strong','em','b','i','u','s','del','ins','sup','sub','code','pre','blockquote','br','hr','wbr','nav','ol','ul','li','a','figure','figcaption','img','table','caption','colgroup','col','thead','tbody','tfoot','tr','th','td','dl','dt','dd','small','abbr','cite','q','mark','time'], true)) {
                         throw new InvalidArgumentException('Unsupported or active EPUB content.');
                     }
-                    if ($name === 'EPUB/article.xhtml' && $element->hasAttribute('id')) {
+                    if ($element->hasAttribute('id')) {
                         $id = $element->getAttribute('id');
-                        if (!preg_match('/^[a-zA-Z0-9_.:-]+$/D', $id) || isset($articleIds[$id])) throw new InvalidArgumentException('Duplicate or invalid EPUB target.');
-                        $articleIds[$id] = true;
+                        if (!preg_match('/^[a-zA-Z0-9_.:-]+$/D', $id) || isset($documentIds[$href][$id])) throw new InvalidArgumentException('Duplicate or invalid EPUB target.');
+                        $documentIds[$href][$id] = true;
                     }
                     if ($element->localName === 'img' && !$element->hasAttribute('src')) throw new InvalidArgumentException('Missing EPUB image source.');
                     foreach ($element->attributes as $attribute) {
@@ -302,22 +326,24 @@ final class PublicationArtifactDocument
                             $usedImages[$attribute->value] = true;
                         }
                         if ($key === 'href') {
-                            $href = $attribute->value;
-                            if ($element->localName === 'link' && $href === 'styles.css' && $element->getAttribute('rel') === 'stylesheet') continue;
+                            $linkHref = $attribute->value;
+                            if ($element->localName === 'link' && $linkHref === 'styles.css' && $element->getAttribute('rel') === 'stylesheet') continue;
                             if ($element->localName !== 'a') throw new InvalidArgumentException('Unsupported EPUB link.');
-                            if (preg_match('/^(?:article\.xhtml)?#([a-zA-Z0-9_.:-]+)$/D', $href, $target)) {
-                                $links[] = $target[1];
-                            } elseif (!preg_match('/^(?:https?:\/\/|mailto:)[^\x00-\x20]+$/Di', $href)) {
+                            if (preg_match('/^(?:(article\.xhtml|chapter-[1-9][0-9]*\.xhtml|back\.xhtml|nav\.xhtml))?#([a-zA-Z0-9_.:-]+)$/D', $linkHref, $target)) {
+                                $links[] = [$target[1] !== '' ? $target[1] : $href, $target[2]];
+                            } elseif (isset($documents[$linkHref])) {
+                                // A document-only internal hyperlink has no fragment to resolve.
+                            } elseif (!preg_match('/^(?:https?:\/\/|mailto:)[^\x00-\x20]+$/Di', $linkHref)) {
                                 throw new InvalidArgumentException('Unsafe EPUB hyperlink.');
                             }
                         }
                     }
                 }
             }
-            foreach ($links as $target) {
-                if (!isset($articleIds[$target])) throw new InvalidArgumentException('Unresolved EPUB internal link.');
+            foreach ($links as [$documentHref, $target]) {
+                if (!isset($documentIds[$documentHref][$target])) throw new InvalidArgumentException('Unresolved EPUB internal link.');
             }
-            if (count($usedImages) !== count($images)) throw new InvalidArgumentException('Unreferenced EPUB raster image.');
+            if (count($images) > 100 || count($usedImages) !== count($images)) throw new InvalidArgumentException('Unreferenced EPUB raster image.');
             $css = $contents['EPUB/styles.css'];
             if (preg_match('/[@\\\\]|url\s*\(|expression\s*\(/i', $css)) throw new InvalidArgumentException('Unsafe EPUB stylesheet.');
         } finally {

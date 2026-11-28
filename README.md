@@ -170,3 +170,7 @@ extension does not publish a new plugin package or certify production upgrades.
 See [role-specific OMP assignment return](docs/role-writeback.md) for the unreleased assignment/translation parity workflow and deployment prerequisites.
 
 Work statistics: version 1.7.0.0 adds read-only, HMAC-authenticated work-context lookup for Studio 1.0.0-rc.6 participant statements. Signed assignment bindings retain native article/issue or chapter/volume identity; quantities and downloadable statements are computed in Studio. Native publication and payment approval remain separate.
+
+### Multi-document EPUB 3 proof profile
+
+The publication artifact receiver accepts the bounded Studio EPUB profile with the legacy `article.xhtml` or sequential `chapter-1.xhtml` … `chapter-100.xhtml` documents, optional `back.xhtml`, hierarchical navigation, up to 100 manifested raster images and at most one cover-image property. Manifest and spine must correspond exactly to the package files; every local fragment must resolve in its actual document. ZIP paths, resource sizes, image signatures/dimensions, XML and active content restrictions remain enforced. Entry size is limited to 16 MiB, aggregate uncompressed content to 32 MiB and transfer bytes to 32 MiB. No extraction or external resource loading is performed. Studio must still pass EPUBCheck before transfer; the plugin does not independently certify EPUB conformance. Approval, availability and publication remain native editorial decisions.

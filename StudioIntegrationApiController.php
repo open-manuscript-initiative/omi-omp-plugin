@@ -299,6 +299,9 @@ class StudioIntegrationApiController extends PKPBaseController
             'submissionId' => 'required|integer|min:1',
             'manuscriptId' => 'required|string|max:128',
             'publicationId' => 'required_if:action,transfer|integer|min:1',
+            'expectedInstallationId' => 'required_with:expectedContextId|string|max:255',
+            'expectedContextId' => 'required_with:expectedInstallationId|integer|min:1',
+            'expectedWorkflowToken' => 'sometimes|string|regex:/^[a-f0-9]{64}$/',
             'locale' => 'required_if:action,transfer|string|max:32',
             'genreId' => 'required_if:action,transfer|integer|min:1',
             'format' => 'required_if:action,transfer|in:html,jats,pdf-print,pdf-interactive,epub',
@@ -320,7 +323,26 @@ class StudioIntegrationApiController extends PKPBaseController
             );
         }
 
+        $installationId = $this->plugin->getInstallationId($context->getId(), $request);
+        $contextId = (int)$context->getId();
+        if (isset($data['expectedInstallationId']) &&
+            (!hash_equals($installationId, $data['expectedInstallationId'])
+                || $contextId !== (int)$data['expectedContextId']
+                || !isset($data['publicationId'])
+                || ($data['action'] === 'transfer' && !isset($data['expectedWorkflowToken'])))) {
+            return $this->error('publication_target_mismatch', 'An exact OMP installation, press, publication and inspected workflow are required.', 409);
+        }
         $submissionId = (int)$data['submissionId'];
+        // Bind to the native workflow and publication identity, not the list of
+        // proofs: adding another unpublished output must not stale this token.
+        $workflowToken = static function ($submission, $publication) use ($installationId, $contextId): string {
+            return hash('sha256', json_encode([
+                'omi-omp-publication-target/1', $installationId, $contextId,
+                (int)$submission->getId(), (int)$publication->getId(),
+                $submission->getData('stageId'), $submission->getData('status'),
+                $publication->getData('status'), $publication->getData('lastModified'),
+            ], JSON_THROW_ON_ERROR));
+        };
         $authorize = function () use ($context, $user, $submissionId, $data) {
             $submission = Repo::submission()->get($submissionId);
             if (
@@ -356,6 +378,7 @@ class StudioIntegrationApiController extends PKPBaseController
             if (
                 (int)$submission->getData('stageId') !== WORKFLOW_STAGE_ID_PRODUCTION ||
                 !$publication ||
+                (int)$publication->getData('submissionId') !== $submissionId ||
                 (int)$publication->getData('status') !== Submission::STATUS_QUEUED ||
                 (
                     isset($data['publicationId']) &&
@@ -372,6 +395,10 @@ class StudioIntegrationApiController extends PKPBaseController
         };
 
         [$submission, $publication] = $authorize();
+        $inspectedToken = $workflowToken($submission, $publication);
+        if (isset($data['expectedWorkflowToken']) && !hash_equals($inspectedToken, $data['expectedWorkflowToken'])) {
+            return $this->error('publication_workflow_changed', 'OMP publication workflow changed. Inspect again.', 409);
+        }
 
         $reader = PluginRegistry::getPlugin('generic', 'htmlmonographfileplugin');
         $htmlAvailable = $reader && $reader->getEnabled($context->getId());
@@ -395,6 +422,9 @@ class StudioIntegrationApiController extends PKPBaseController
                 'protocol' => PublicationArtifactDocument::PROTOCOL,
                 'submissionId' => $submissionId,
                 'publicationId' => (int)$publication->getId(),
+                'installationId' => $installationId,
+                'contextId' => $contextId,
+                'workflowToken' => $inspectedToken,
                 'title' => $publication->getLocalizedData('title'),
                 'locales' => $locales,
                 'genres' => $genres,
@@ -496,6 +526,7 @@ class StudioIntegrationApiController extends PKPBaseController
 
             $receipt = DB::transaction(function () use (
                 $authorize,
+                $workflowToken,
                 $submissionId,
                 $data,
                 $path,
@@ -516,6 +547,10 @@ class StudioIntegrationApiController extends PKPBaseController
                     ->first();
 
                 [$submission, $publication] = $authorize();
+                if (isset($data['expectedWorkflowToken']) &&
+                    !hash_equals($workflowToken($submission, $publication), $data['expectedWorkflowToken'])) {
+                    abort(409, 'OMP publication workflow changed. Inspect again.');
+                }
 
                 $publicationFormatDao = Application::getRepresentationDAO();
                 $publicationFormat = null;
@@ -661,6 +696,8 @@ class StudioIntegrationApiController extends PKPBaseController
                 'protocol' => PublicationArtifactDocument::PROTOCOL,
                 'submissionId' => $submissionId,
                 'publicationId' => (int)$data['publicationId'],
+                'installationId' => $installationId,
+                'contextId' => $contextId,
                 'format' => $data['format'],
                 'mediaType' => $artifact['mediaType'],
                 'artifactFileName' => $artifact['fileName'],

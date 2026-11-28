@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0.0 — 2026-11-28
+
+- Harden native non-root installation, upgrades, package completeness, settings routing and fail-closed runtime diagnostics (#36).
+- Bind full-volume proofs to installation, press, submission, publication and workflow state; validate staged files without writing (#37).
+- Associate individual chapter PDF/HTML/JATS proofs with the exact native chapter and existing unapproved digital publication format. Native approval and publication remain separate.
+- Accept bounded multi-document EPUB 3, cross-document notes and references, ordered spine and raster cover; require Studio EPUBCheck before transfer.
+- Requires compatible Studio 1.0.0-rc.6 for these new workflows. Production acceptance remains pending. Release archives require exact-main compatibility checks.
+
 ## 1.7.1.0 — 2026-11-28
 
 - Load plugin-local PHP helpers independently of PKP autoloading and the working directory; prevent OMP launch API class-not-found errors.

@@ -87,7 +87,7 @@ class StudioIntegrationNativeApiController extends PKPBaseController
             'profile' => Omp35Adapter::PROFILE,
             'implementation' => [
                 'name' => 'Open Manuscript Studio Integration for OMP',
-                'version' => '1.7.1',
+                'version' => '1.8.0',
                 'platform' => 'omp',
             ],
             'assignmentWriteback' => ['protocol' => 'omi-assignment-result/1', 'workflowAssignment' => 'workflow-assignment', 'assignmentResult' => 'assignment-result'],

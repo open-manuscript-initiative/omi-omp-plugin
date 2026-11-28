@@ -127,6 +127,12 @@ if (in_array($mode, ['install', 'install-candidate', 'upgrade'], true)) {
         $dom = new DOMDocument();
         @$dom->loadHTML($html);
         $xpath = new DOMXPath($dom);
+        $form = $xpath->query('//form[@id="studioIntegrationSettings"]')->item(0);
+        $action = $form?->getAttribute('action') ?? '';
+        if (!str_contains($action, 'settings-plugin') || !str_contains($action, 'manage')
+            || !str_contains($action, 'omi-settings-fixture')) {
+            throw new RuntimeException('Settings form action must target native press plugin management: ' . $action);
+        }
         foreach ($values as $key => $value) {
             // Native FBV adds a random suffix to ids; field names are stable.
             $input = $xpath->query('//input[@name="' . $key . '"]')->item(0);

@@ -729,16 +729,11 @@ class StudioIntegrationApiController extends PKPBaseController
                     );
                     $publicationFormat->setData('urlPath', $path);
                     $publicationFormat->setSequence(REALLY_BIG_NUMBER);
-                    $publicationFormatId =
-                        $publicationFormatDao->insertObject($publicationFormat);
-                    $publicationFormat = $publicationFormatDao->getById(
-                        (int)$publicationFormatId,
-                        (int)$publication->getId(),
-                        (int)$context->getId()
-                    );
+                    // The native DAO assigns the generated ID to this object during insertion.
+                    $publicationFormatDao->insertObject($publicationFormat);
                 }
 
-                if (!$publicationFormat) {
+                if (!$publicationFormat || (int)$publicationFormat->getId() < 1) {
                     abort(500, 'Unable to create the OMP publication format.');
                 }
 

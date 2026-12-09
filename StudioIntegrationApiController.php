@@ -304,7 +304,7 @@ class StudioIntegrationApiController extends PKPBaseController
 
     public function publicationArtifact(IlluminateRequest $input): JsonResponse
     {
-        $data = $input->validate([
+        $validator = \PKP\validation\ValidatorFactory::make($input->all(), [
             'action' => 'required|in:inspect,validate,transfer',
             'submissionId' => 'required|integer|min:1',
             'manuscriptId' => 'required|string|max:128',
@@ -322,8 +322,14 @@ class StudioIntegrationApiController extends PKPBaseController
             'fileName' => 'required_if:action,transfer,validate|string|max:255',
             'artifactBase64' => 'required_if:action,transfer,validate|string|max:90000000',
             'build' => 'required_if:action,transfer,validate|array',
-            'confirmed' => 'required_if:action,transfer|accepted',
+            'confirmed' => 'exclude_unless:action,transfer|required|accepted',
         ]);
+
+        if ($validator->fails()) {
+            return $this->error('invalid_publication_artifact_request', 'Provide a complete publication artifact request.', 422,
+                ['fields' => array_keys($validator->failed())]);
+        }
+        $data = $validator->validated();
 
         $request = Application::get()->getRequest();
         $context = $request->getContext();
@@ -723,16 +729,11 @@ class StudioIntegrationApiController extends PKPBaseController
                     );
                     $publicationFormat->setData('urlPath', $path);
                     $publicationFormat->setSequence(REALLY_BIG_NUMBER);
-                    $publicationFormatId =
-                        $publicationFormatDao->insertObject($publicationFormat);
-                    $publicationFormat = $publicationFormatDao->getById(
-                        (int)$publicationFormatId,
-                        (int)$publication->getId(),
-                        (int)$context->getId()
-                    );
+                    // The native DAO assigns the generated ID to this object during insertion.
+                    $publicationFormatDao->insertObject($publicationFormat);
                 }
 
-                if (!$publicationFormat) {
+                if (!$publicationFormat || (int)$publicationFormat->getId() < 1) {
                     abort(500, 'Unable to create the OMP publication format.');
                 }
 
@@ -741,14 +742,12 @@ class StudioIntegrationApiController extends PKPBaseController
                     'fileId' => $fileId,
                     'submissionId' => $submissionId,
                     'uploaderUserId' => (int)$user->getId(),
-                    'submissionLocale' => (string)$submission->getData('locale'),
                     'fileStage' => SubmissionFile::SUBMISSION_FILE_PROOF,
                     'genreId' => (int)$data['genreId'],
                     'assocType' => Application::ASSOC_TYPE_PUBLICATION_FORMAT,
                     'assocId' => (int)$publicationFormat->getId(),
-                    'mimetype' => $artifact['mediaType'],
                     'viewable' => false,
-                    'directSalesPrice' => 0,
+                    'directSalesPrice' => '0',
                     'salesType' => 'openAccess',
                     'name' => [
                         (string)$data['locale'] => $storedName,

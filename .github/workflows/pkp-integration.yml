@@ -44,36 +44,35 @@ jobs:
       - name: Check out the plugin
         uses: actions/checkout@v4
 
-      # The organization allowlist must include this composite action and its referenced sub-actions.
-      - name: Prepare OMP test environment
-        uses: pkp/pkp-github-actions@v1
-        with:
-          application: omp
-          branch: ${{ matrix.pkp-ref }}
-          repository: pkp
-          node_version: 20
-
       - name: Select PHP for native OMP integration
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
           coverage: none
-          extensions: mbstring, xml, mysqli, pdo_mysql, intl, gd, zip
+          extensions: bcmath, curl, mbstring, xml, mysqli, pdo_mysql, intl, gd, zip, fileinfo
 
-      - name: Load the plugin in OMP
+      - name: Prepare the tagged OMP source and disposable database
         env:
-          PKP_EXPECTED_VERSION: ${{ matrix.pkp-ref }}
-        shell: bash
+          PKP_REF: ${{ matrix.pkp-ref }}
         run: |
           set -euo pipefail
           app_dir="$HOME/omp"
-          plugin_dir="$app_dir/plugins/generic/studioIntegration"
-          mkdir -p "$plugin_dir"
-          rsync -a --exclude='.git/' --exclude='pkp-github-actions/' "$GITHUB_WORKSPACE"/ "$plugin_dir"/
-          cd "$app_dir"
-          bash "$plugin_dir/.github/actions/tests.sh"
+          git clone --depth 1 --branch "$PKP_REF" --recurse-submodules --shallow-submodules https://github.com/pkp/omp.git "$app_dir"
+          composer install --working-dir="$app_dir/lib/pkp" --no-dev --prefer-dist --no-interaction --no-progress
+          composer install --working-dir="$app_dir/plugins/generic/citationStyleLanguage" --no-dev --prefer-dist --no-interaction --no-progress
+          cp "$app_dir/config.TEMPLATE.inc.php" "$app_dir/config.inc.php"
+          mkdir -p "$app_dir/files" "$app_dir/plugins/generic/studioIntegration"
+          rsync -a --exclude='.git/' "$GITHUB_WORKSPACE/" "$app_dir/plugins/generic/studioIntegration/"
+          sudo systemctl start mysql
+          mysql -uroot -proot <<'SQL'
+          CREATE DATABASE `omp-ci` CHARACTER SET utf8mb4;
+          CREATE USER 'omp-ci'@'localhost' IDENTIFIED BY 'omp-ci';
+          GRANT ALL PRIVILEGES ON `omp-ci`.* TO 'omp-ci'@'localhost';
+          SQL
 
       - name: Native installation and upgrade as an unprivileged PHP user
+        env:
+          PKP_EXPECTED_VERSION: ${{ matrix.pkp-ref }}
         shell: bash
         run: |
           set -euo pipefail
@@ -100,7 +99,7 @@ jobs:
             tar -czf "$package_dir/studioIntegration-omp-$version.tar.gz" -C "$package_dir" studioIntegration
             rm -rf "$package_dir/studioIntegration"
           done
-          # PKP creates the database/user but leaves template config values.
+          # The checkout still has template connection settings.
           # Set only the disposable CI connection; keep the PHP safety guard.
           python3 - "$app_dir/config.inc.php" <<'PY'
           import pathlib, re, sys
@@ -130,6 +129,8 @@ jobs:
               php omi-native-lifecycle.php "$2"
           }
           run_lifecycle "$candidate" initialize
+          sudo -u omi-plugin-test env PKP_EXPECTED_VERSION="$PKP_EXPECTED_VERSION" \
+            bash plugins/generic/studioIntegration/.github/actions/tests.sh
           for version in 1.6.0 1.7.0; do
             baseline="$package_dir/studioIntegration-omp-$version.tar.gz"
             run_lifecycle "$baseline" install

@@ -72,7 +72,7 @@ The connector preserves monograph semantics and PKP authorization boundaries. In
 | Component | Supported |
 | --- | --- |
 | Open Monograph Press | 3.5.x |
-| PHP | 8.3, 8.4 (primary: OMP 3.5.0-6 / PHP 8.4) |
+| PHP | 8.3, 8.4 (primary: OMP 3.5.0-7 / PHP 8.4) |
 | Plugin type | Generic plugin |
 | Package directory | `plugins/generic/studioIntegration` |
 | License | GPL-3.0 |

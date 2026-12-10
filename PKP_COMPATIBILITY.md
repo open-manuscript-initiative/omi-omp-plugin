@@ -4,7 +4,7 @@ This document records how the OMI OMP Integration Plugin maps to Open Monograph 
 
 ## Version matrix
 
-The installation CI covers OMP 3.5.0-4, 3.5.0-5 and 3.5.0-6. Each version requires its own successful result. Studio-side OMP support remains Preview. The -6 chapter-author copy correction remains native OMP behavior; the adapter preserves chapter-bound metadata and access rather than reconstructing those associations.
+The installation CI covers OMP 3.5.0-4, 3.5.0-5, 3.5.0-6 and 3.5.0-7. Each version requires its own successful result. Studio-side OMP support remains Preview. The -6 chapter-author copy correction remains native OMP behavior; the adapter preserves chapter-bound metadata and access rather than reconstructing those associations.
 
 ## Authority model
 
@@ -130,4 +130,4 @@ PHP lint/package CI is necessary but does not replace this installation-level OM
 
 ### PHP support policy
 
-The plugin CI supports PHP 8.3 and 8.4. PHP 8.2 is retired from the supported matrix. Native OMP integration tests cover 3.5.0-4/-5/-6 on PHP 8.3 and 3.5.0-6 on PHP 8.4 as the primary deployment target.
+The plugin CI supports PHP 8.3 and 8.4. PHP 8.2 is retired from the supported matrix. Native OMP integration tests cover 3.5.0-4/-5/-6/-7 on PHP 8.3 and both 3.5.0-6 and 3.5.0-7 on PHP 8.4.

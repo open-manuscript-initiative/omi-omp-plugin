@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1.0 — 2026-12-10
+
+- Fix proof inspection and validation in OMP 3.5. Confirmation is required only when transferring a proof, and invalid requests return the affected field names.
+- Attach proof files to the publication format ID assigned by OMP and use the file properties accepted by the native repository (#39).
+
 ## 1.8.0.0 — 2026-11-28
 
 - Harden native non-root installation, upgrades, package completeness, settings routing and fail-closed runtime diagnostics (#36).

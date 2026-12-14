@@ -24,6 +24,9 @@ namespace {
             'Core\\WorkflowFileDocument',
             'Core\\HtmlPublicationDocument',
             'Core\\PublicationArtifactDocument',
+            'Core\\JatsPublicationImages',
+            'Core\\JatsImageDownload',
+            'Core\\StaticSvgDocument',
         ] as $suffix) {
             if (!class_exists($prefix . $suffix)) {
                 throw new \RuntimeException('Missing plugin class: ' . $suffix);

@@ -46,6 +46,18 @@ jobs:
       - name: Check publication artifact provenance
         run: php tests/publication-artifact-document.php
 
+      - name: Check shared bounded static SVG profile
+        run: php tests/static-svg-document.php
+
+      - name: Check JATS image integrity and exact href bindings
+        run: php tests/jats-publication-images.php
+
+      - name: Check JATS private image access and cleanup
+        run: php tests/jats-image-download.php
+
+      - name: Check JATS transfer, immutable retry and transaction rollback
+        run: php tests/jats-image-transfer.php
+
       - name: Check role-specific document and translation writeback
         run: php tests/role-writeback.php
 
@@ -132,6 +144,11 @@ jobs:
             classes/Core/WorkflowFileDocument.php
             classes/Core/HtmlPublicationDocument.php
             classes/Core/PublicationArtifactDocument.php
+            classes/Core/JatsPublicationImages.php
+            classes/Core/JatsImageDownload.php
+            classes/Core/StaticSvgDocument.php
+            schemas/omi-svg-static-v1.json
+            tests/fixtures/omi-svg-static-v1.json
             docs/publication-artifact-transfer.md
             locale/en/locale.po
           )

@@ -18,6 +18,31 @@ class StudioIntegrationApiHandler extends Handler
         $this->plugin = $plugin;
     }
 
+    /** Resolve an immutable set to its parent; native catalog authorization decides whether bytes may be returned. */
+    public function jatsImage(array $args, $request)
+    {
+        header('Cache-Control: private, no-store');
+        header('Referrer-Policy: no-referrer');
+        if (count($args) !== 6) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+        foreach (array_slice($args, 0, 4) as $id) if (!is_string($id) || !ctype_digit($id)) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+        [$sid, $pid, $chapter, $routeFormat, $imageSet, $digest] = $args;
+        if (!is_string($imageSet) || !is_string($digest) || !preg_match('/^[a-f0-9]{64}$/D', $imageSet) || !preg_match('/^[a-f0-9]{64}$/D', $digest)) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+        $context = $request->getContext();
+        if (!$context) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+        try {
+            $manifest = \APP\plugins\generic\studioIntegration\classes\Core\JatsPublicationImages::manifest($this->plugin, (int)$context->getId(), $imageSet, (int)$sid);
+            if (!$manifest || $manifest['submissionId'] !== (int)$sid || $manifest['publicationId'] !== (int)$pid ||
+                $manifest['chapterId'] !== (int)$chapter || $manifest['routeFormatId'] !== (int)$routeFormat ||
+                !in_array($digest, array_column($manifest['images'], 'sha256'), true)) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+            $submission = \APP\facades\Repo::submission()->get((int)$sid);
+            $proof = \APP\facades\Repo::submissionFile()->get($manifest['proofId'], (int)$sid);
+            if (!$proof) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+            \APP\plugins\generic\studioIntegration\classes\Core\JatsImageDownload::assertOwner($manifest, $submission, $proof, null);
+            return $request->redirect(null, 'catalog', 'download', [$submission->getBestId(), 'version', (string)$pid,
+                (string)$manifest['publicationFormatId'], $proof->getBestId()], ['omiJatsImageSet' => $imageSet, 'omiJatsImage' => $digest, 'inline' => true]);
+        } catch (\Throwable) { throw new \Symfony\Component\HttpKernel\Exception\HttpException(404); }
+    }
+
     public function launch(array $args, $request)
     {
         $error = method_exists($this->plugin, 'getInstallationError')

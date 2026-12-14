@@ -15,6 +15,8 @@ final class PackageIntegrity
         'classes/Core/WorkflowSnapshot.php', 'classes/Core/MetadataReconciliation.php',
         'classes/Core/WorkflowFileDocument.php', 'classes/Core/HtmlPublicationDocument.php',
         'classes/Core/PublicationArtifactDocument.php',
+        'classes/Core/JatsPublicationImages.php', 'classes/Core/JatsImageDownload.php',
+        'classes/Core/StaticSvgDocument.php', 'schemas/omi-svg-static-v1.json',
         'templates/settings.tpl', 'js/studioIntegration.js', 'css/studioIntegration.css',
         'locale/en/locale.po', 'locale/hu/locale.po', 'locale/de/locale.po',
     ];

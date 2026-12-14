@@ -9,6 +9,7 @@ use APP\plugins\generic\studioIntegration\classes\Core\WorkflowSnapshot;
 use APP\plugins\generic\studioIntegration\classes\Core\MetadataReconciliation;
 use PKP\observers\events\MetadataChanged;
 use APP\plugins\generic\studioIntegration\classes\Core\PublicationArtifactDocument;
+use APP\plugins\generic\studioIntegration\classes\Core\JatsPublicationImages;
 use APP\submission\Submission;
 use Illuminate\Support\Facades\DB;
 use PKP\plugins\PluginRegistry;
@@ -322,6 +323,13 @@ class StudioIntegrationApiController extends PKPBaseController
             'fileName' => 'required_if:action,transfer,validate|string|max:255',
             'artifactBase64' => 'required_if:action,transfer,validate|string|max:90000000',
             'build' => 'required_if:action,transfer,validate|array',
+            'jatsImageSet' => 'sometimes|string|regex:/^[a-f0-9]{64}$/D',
+            'jatsImages' => 'sometimes|array|min:1|max:100',
+            'jatsImages.*' => 'required|array:sha256,fileName,mediaType,contentBase64',
+            'jatsImages.*.sha256' => 'required|string|size:64',
+            'jatsImages.*.mediaType' => 'required|string',
+            'jatsImages.*.fileName' => 'required|string|max:180',
+            'jatsImages.*.contentBase64' => 'required|string|max:33554432',
             'confirmed' => 'exclude_unless:action,transfer|required|accepted',
         ]);
 
@@ -330,6 +338,11 @@ class StudioIntegrationApiController extends PKPBaseController
                 ['fields' => array_keys($validator->failed())]);
         }
         $data = $validator->validated();
+        if ((isset($data['jatsImages']) && (!isset($data['jatsImageSet']) || !in_array($data['action'], ['validate', 'transfer'], true) || $data['format'] !== 'jats')) ||
+            (isset($data['jatsImageSet']) && (!isset($data['expectedInstallationId'], $data['expectedContextId'], $data['publicationId']) ||
+                ($data['action'] !== 'inspect' && (!isset($data['expectedWorkflowToken']) || $data['format'] !== 'jats'))))) {
+            return $this->error('jats_image_target_required', 'JATS images require an exact inspected press, publication, workflow and image set.', 409);
+        }
 
         $request = Application::get()->getRequest();
         $context = $request->getContext();
@@ -364,21 +377,21 @@ class StudioIntegrationApiController extends PKPBaseController
         $submissionId = (int)$data['submissionId'];
         $chapterDestination = function ($publication) use ($chapterScope, $context, $user, $submissionId, $data): ?array {
             if (!$chapterScope) return null;
-            if (!Repo::submission()->canEditPublication($submissionId, $user->getId())) abort(403, 'Native publication editing permission required.');
+            if (!Repo::submission()->canEditPublication($submissionId, $user->getId())) throw new \Symfony\Component\HttpKernel\Exception\HttpException(403, 'Native publication editing permission required.');
             $chapter = DAORegistry::getDAO('ChapterDAO')->getChapter((int)$data['chapterId'], (int)$publication->getId());
             if (!$chapter || (int)$chapter->getData('publicationId') !== (int)$publication->getId()
                 || ($chapter->getSourceChapterId() ? (int)$chapter->getSourceChapterId() : null) !==
                     ($data['expectedSourceChapterId'] === null ? null : (int)$data['expectedSourceChapterId'])) {
-                abort(409, 'OMP chapter identity changed.');
+                throw new \Symfony\Component\HttpKernel\Exception\HttpException(409, 'OMP chapter identity changed.');
             }
             foreach (Application::getRepresentationDAO()->getByPublicationId((int)$publication->getId(), (int)$context->getId()) as $format) {
                 if ((int)$format->getId() !== (int)$data['chapterPublicationFormatId']) continue;
                 if ($format->getPhysicalFormat() || $format->getIsApproved() || $format->getIsAvailable()) {
-                    abort(409, 'Choose an existing unpublished, unapproved digital publication format.');
+                    throw new \Symfony\Component\HttpKernel\Exception\HttpException(409, 'Choose an existing unpublished, unapproved digital publication format.');
                 }
                 return [$chapter, $format];
             }
-            abort(404, 'Publication format not found in the exact OMP publication.');
+            throw new \Symfony\Component\HttpKernel\Exception\HttpException(404, 'Publication format not found in the exact OMP publication.');
         };
         // Bind to the native workflow and publication identity, not the list of
         // proofs: adding another unpublished output must not stale this token.
@@ -404,7 +417,7 @@ class StudioIntegrationApiController extends PKPBaseController
                 !$submission ||
                 (int)$submission->getData('contextId') !== (int)$context->getId()
             ) {
-                abort(404, 'Submission not found.');
+                throw new \Symfony\Component\HttpKernel\Exception\HttpException(404, 'Submission not found.');
             }
 
             $stages = Repo::user()->getAccessibleWorkflowStages(
@@ -421,7 +434,7 @@ class StudioIntegrationApiController extends PKPBaseController
                     Role::ROLE_ID_ASSISTANT,
                 ]
             )) {
-                abort(
+                throw new \Symfony\Component\HttpKernel\Exception\HttpException(
                     403,
                     'Editorial access to this monograph in Production is required.'
                 );
@@ -440,7 +453,7 @@ class StudioIntegrationApiController extends PKPBaseController
                     (int)$data['publicationId'] !== (int)$publication->getId()
                 )
             ) {
-                abort(
+                throw new \Symfony\Component\HttpKernel\Exception\HttpException(
                     409,
                     'Inspect the current unpublished Production version before transferring a publication artifact.'
                 );
@@ -496,6 +509,12 @@ class StudioIntegrationApiController extends PKPBaseController
                 'title' => $publication->getLocalizedData('title'),
                 'locales' => $locales,
                 'genres' => $genres,
+                ...(isset($data['jatsImageSet']) ? ['jatsImages' => [
+                    'imageSet' => $data['jatsImageSet'],
+                    'imageUrlTemplate' => JatsPublicationImages::urlTemplate($request, $context, $submissionId, (int)$publication->getId(),
+                        (int)($data['chapterId'] ?? 0), (int)($data['chapterPublicationFormatId'] ?? 0), $data['jatsImageSet']),
+                    'imageTransfer' => JatsPublicationImages::capability(),
+                ]] : []),
                 'formats' => PublicationArtifactDocument::formats((bool)$htmlAvailable),
                 'provenance' => [
                     'required' => true,
@@ -541,12 +560,27 @@ class StudioIntegrationApiController extends PKPBaseController
                 (array)$data['build'],
                 (string)$data['manuscriptId']
             );
+            $imageTemplate = JatsPublicationImages::urlTemplate($request, $context, $submissionId, (int)$publication->getId(),
+                (int)($data['chapterId'] ?? 0), (int)($data['chapterPublicationFormatId'] ?? 0), $data['jatsImageSet'] ?? str_repeat('0', 64));
+            $images = $data['format'] === 'jats' ? JatsPublicationImages::verify($artifact['bytes'], $data['jatsImages'] ?? [], $imageTemplate) : [];
         } catch (\InvalidArgumentException $e) {
             return $this->error(
                 'invalid_publication_artifact',
                 $e->getMessage(),
                 422
             );
+        }
+
+        $imageBinding = $images ? ['imageSet' => $data['jatsImageSet'], 'contextId' => $contextId, 'submissionId' => $submissionId,
+            'publicationId' => (int)$publication->getId(), 'chapterId' => (int)($data['chapterId'] ?? 0),
+            'routeFormatId' => (int)($data['chapterPublicationFormatId'] ?? 0), 'locale' => $data['locale'],
+            'proofSha256' => $artifact['sha256'], 'template' => $imageTemplate] : [];
+        if ($images && $data['action'] === 'validate') {
+            $existingSet = JatsPublicationImages::manifest($this->plugin, $contextId, $data['jatsImageSet'], $submissionId);
+            if ($existingSet) {
+                try { JatsPublicationImages::assertScope($existingSet, $imageBinding); }
+                catch (\RuntimeException) { return $this->error('jats_image_set_conflict', 'This image set belongs to a different proof. Prepare again.', 409); }
+            }
         }
 
         // Validate all staged bytes without creating files, representations or proofs.
@@ -565,6 +599,7 @@ class StudioIntegrationApiController extends PKPBaseController
                 'sha256' => $artifact['sha256'],
                 'buildId' => $artifact['buildId'],
                 'validated' => true,
+                ...($images ? ['jatsImageSet' => $data['jatsImageSet'], 'jatsImageDigests' => array_keys($images)] : []),
                 'published' => false,
             ])->header('Cache-Control', 'private, no-store');
         }
@@ -592,6 +627,7 @@ class StudioIntegrationApiController extends PKPBaseController
         }
 
         $fileId = null;
+        $imageFileIds = [];
         $used = false;
         try {
             $bytes = $artifact['bytes'];
@@ -612,6 +648,10 @@ class StudioIntegrationApiController extends PKPBaseController
                     $artifact['extension']
             );
 
+            foreach ($images as $digest => $image) {
+                $imageFileIds[$digest] = JatsPublicationImages::stage($image, $dir, $data['jatsImageSet']);
+            }
+
             $receipt = DB::transaction(function () use (
                 $authorize,
                 $workflowToken,
@@ -625,6 +665,9 @@ class StudioIntegrationApiController extends PKPBaseController
                 $context,
                 $user,
                 $artifact,
+                $images,
+                $imageFileIds,
+                $imageBinding,
                 &$used
             ) {
                 DB::table('submissions')
@@ -646,7 +689,7 @@ class StudioIntegrationApiController extends PKPBaseController
                 [$submission, $publication] = $authorize();
                 if (isset($data['expectedWorkflowToken']) &&
                     !hash_equals($workflowToken($submission, $publication), $data['expectedWorkflowToken'])) {
-                    abort(409, 'OMP publication workflow changed. Inspect again.');
+                    throw new \Symfony\Component\HttpKernel\Exception\HttpException(409, 'OMP publication workflow changed. Inspect again.');
                 }
 
                 $publicationFormatDao = Application::getRepresentationDAO();
@@ -687,6 +730,9 @@ class StudioIntegrationApiController extends PKPBaseController
                                 'publicationFormatId' => (int)$publicationFormat->getId(),
                                 'submissionFileId' => (int)$proof->getId(),
                                 'unchanged' => true,
+                                ...($images ? ['jatsImageSet' => $data['jatsImageSet'], 'jatsImageDigests' => JatsPublicationImages::confirm(
+                                    $this->plugin, $images, [...$imageBinding, 'proofId' => (int)$proof->getId(), 'publicationFormatId' => (int)$publicationFormat->getId()]
+                                )] : []),
                                 'formatApproved' => (bool)$publicationFormat->getIsApproved(),
                                 'formatAvailable' => (bool)$publicationFormat->getIsAvailable(),
                                 'proofViewable' => (bool)$proof->getData('viewable'),
@@ -707,7 +753,7 @@ class StudioIntegrationApiController extends PKPBaseController
                         (bool)$publicationFormat->getIsAvailable() ||
                         $hasViewableProof
                     ) {
-                        abort(
+                        throw new \Symfony\Component\HttpKernel\Exception\HttpException(
                             409,
                             'The native OMP publication format is already approved, available, or viewable. Reopen it in OMP before replacing its proof.'
                         );
@@ -734,7 +780,7 @@ class StudioIntegrationApiController extends PKPBaseController
                 }
 
                 if (!$publicationFormat || (int)$publicationFormat->getId() < 1) {
-                    abort(500, 'Unable to create the OMP publication format.');
+                    throw new \Symfony\Component\HttpKernel\Exception\HttpException(500, 'Unable to create the OMP publication format.');
                 }
 
                 $params = [
@@ -762,7 +808,7 @@ class StudioIntegrationApiController extends PKPBaseController
                     $submission->getData('locale')
                 );
                 if ($errors) {
-                    abort(
+                    throw new \Symfony\Component\HttpKernel\Exception\HttpException(
                         422,
                         'The publication proof file failed OMP validation.'
                     );
@@ -775,7 +821,12 @@ class StudioIntegrationApiController extends PKPBaseController
                     $stored = Repo::submissionFile()->get((int)$submissionFileId);
                     if (!$stored || (int)$stored->getData('chapterId') !== (int)$data['chapterId']
                         || (int)$stored->getData('assocId') !== (int)$data['chapterPublicationFormatId']
-                        || $stored->getData('viewable')) abort(409, 'Native OMP chapter association was not retained.');
+                        || $stored->getData('viewable')) throw new \Symfony\Component\HttpKernel\Exception\HttpException(409, 'Native OMP chapter association was not retained.');
+                }
+                if ($images) {
+                    $bound = [...$imageBinding, 'proofId' => (int)$submissionFileId, 'publicationFormatId' => (int)$publicationFormat->getId()];
+                    JatsPublicationImages::attach($this->plugin, $images, $imageFileIds, $bound);
+                    JatsPublicationImages::confirm($this->plugin, $images, $bound);
                 }
                 $used = true;
 
@@ -783,6 +834,7 @@ class StudioIntegrationApiController extends PKPBaseController
                     'publicationFormatId' => (int)$publicationFormat->getId(),
                     'submissionFileId' => (int)$submissionFileId,
                     'unchanged' => false,
+                    ...($images ? ['jatsImageSet' => $data['jatsImageSet'], 'jatsImageDigests' => array_keys($images)] : []),
                     'formatApproved' => false,
                     'formatAvailable' => false,
                     'proofViewable' => false,
@@ -809,8 +861,9 @@ class StudioIntegrationApiController extends PKPBaseController
             throw $e;
         } finally {
             fclose($temporary);
-            if ($fileId !== null && !$used) {
-                app()->get('file')->delete($fileId);
+            if (!$used) {
+                if ($fileId !== null) app()->get('file')->delete($fileId);
+                foreach ($imageFileIds as $imageFileId) app()->get('file')->delete($imageFileId);
             }
         }
     }
@@ -890,12 +943,15 @@ class StudioIntegrationApiController extends PKPBaseController
                 'editor.publication-artifact.write',
                 'publication.html.write',
                 'publication.jats.write',
+                'publication.jats.images.write',
+                'publication.jats.svg.write',
                 ...(class_exists(\ZipArchive::class) ? ['publication.epub.write'] : []),
                 'publication.pdf.write',
                 'publication.provenance.verify',
             ],
             'publicationArtifacts' => [
                 'protocol' => PublicationArtifactDocument::PROTOCOL,
+                'jatsImageTransfer' => JatsPublicationImages::capability(),
                 'provenance' => [
                     'required' => true,
                     'model' => PublicationArtifactDocument::BUILD_MODEL,

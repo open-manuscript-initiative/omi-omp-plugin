@@ -64,8 +64,50 @@ class StudioIntegrationPlugin extends GenericPlugin
             Hook::add('TemplateManager::display', $this->displayTemplateHook(...));
             Hook::add('LoadHandler', $this->loadApiHandler(...));
             Hook::add('APIHandler::endpoints::plugin', $this->registerApiController(...));
+            Hook::add('CatalogBookHandler::download', $this->downloadJatsImage(...));
+            Hook::add('File::download', $this->blockPrivateJatsImageDownload(...));
+            Hook::add('SubmissionFile::delete::before', $this->deleteJatsImages(...));
         }
         return $success;
+    }
+
+    /** Called only after OMP's normal parent-proof price, purchase and registration checks. */
+    public function downloadJatsImage(string $hook, array $args): bool
+    {
+        $request = Application::get()->getRequest();
+        $digest = $request->getUserVar('omiJatsImage');
+        $imageSet = $request->getUserVar('omiJatsImageSet');
+        if ($digest === null && $imageSet === null) return false;
+        if (!is_string($digest) || !is_string($imageSet)) throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+        [, $submission, $format, $proof] = $args;
+        $image = \APP\plugins\generic\studioIntegration\classes\Core\JatsImageDownload::inspect(
+            $this, $request, $submission, $format, $proof, $imageSet, $digest
+        );
+        header('Content-Type: ' . $image['mediaType'] . ($image['mediaType'] === 'image/svg+xml' ? '; charset=UTF-8' : ''));
+        header('Content-Disposition: inline; filename="omi-' . $image['sha256'] . '.' . $image['extension'] . '"');
+        header('Content-Length: ' . strlen($image['bytes']));
+        header("Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, no-store, max-age=0');
+        header('Referrer-Policy: no-referrer');
+        echo $image['bytes'];
+        return true;
+    }
+
+    /** Private FileService objects never use OMP's raw file/dependent-file download path. */
+    public function blockPrivateJatsImageDownload(string $hook, array $args): bool
+    {
+        $file = $args[0];
+        if (\APP\plugins\generic\studioIntegration\classes\Core\JatsPublicationImages::privatePath((string)$file->path)) {
+            throw new \Symfony\Component\HttpKernel\Exception\HttpException(404);
+        }
+        return false;
+    }
+
+    public function deleteJatsImages(string $hook, array $args): bool
+    {
+        \APP\plugins\generic\studioIntegration\classes\Core\JatsPublicationImages::deleteForProof($this, $args[0]);
+        return false;
     }
 
     public function getDisplayName(): string

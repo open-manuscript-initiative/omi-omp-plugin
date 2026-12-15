@@ -43,6 +43,9 @@ jobs:
       - name: Check isolated plugin helper loading
         run: php tests/plugin-class-loading.php
 
+      - name: Verify pinned OMI JATS and SVG profiles
+        run: sha256sum --check --strict tests/omi-jats-profiles.sha256
+
       - name: Check publication artifact provenance
         run: php tests/publication-artifact-document.php
 

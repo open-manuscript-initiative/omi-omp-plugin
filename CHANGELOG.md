@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.9.0.0 — 2026-12-15
 
 - Add scoped JATS image capability negotiation for standalone studies and native chapter proofs, using the shared `omi-jats-images/1` and `omi-svg-static/1` contracts. Validate SVG without changing its bytes; accept verified PNG fallback from Studio.
 - Bind every figure to the press, submission, publication, chapter/format and an immutable per-preparation image set. Re-read the stored JATS proof and images before confirming transfer or retry; roll back native records/settings and clean staged files on failure.
 - Store figures as private file-service assets without dependent submission-file records. Route downloads through the exact parent proof and OMP's native catalog authorization, then verify associations and hashes before serving a bounded snapshot with restrictive headers. Block raw private-file downloads and clean assets when their exact owning proof is deleted.
 - Add shared SVG admission fixtures, executable payload/access/receiver regressions, package guards, and a real-OMP storage/chapter/hook fixture in the existing compatibility matrix. Native HTTP purchase and restricted-catalog sessions remain separate acceptance checks; no publication is approved or made available automatically.
+- Extend the native compatibility matrix to OMP 3.5.0-7 with PHP 8.3 and 8.4 (#41).
 
 ## 1.8.1.0 — 2026-12-10
 

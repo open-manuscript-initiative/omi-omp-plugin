@@ -88,6 +88,23 @@ jobs:
       - name: Check OMP publication authority contract
         run: php tests/publication-artifact-controller.php
 
+      - name: Check PKP settings and translations
+        run: |
+          php tests/gallery-settings.php
+          python3 tests/gallery-locales.py
+
+      - name: Build and verify the actual gallery packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="$(mktemp -d)"
+          trap 'rm -rf "$target"' EXIT
+          python3 scripts/build-package.py "$target"
+          python3 tests/gallery-package.py "$target"
+          for archive in "$target"/*.tar.gz "$target"/*.zip; do
+            php tests/package-extraction.php "$archive"
+          done
+
       - name: Lint PHP sources
         shell: bash
         run: |

@@ -3,7 +3,7 @@
 ## Requirements
 
 - Open Monograph Press 3.5.x
-- PHP 8.3 or 8.4, matching the installed OMP release requirements (primary target: OMP 3.5.0-6 / PHP 8.4)
+- PHP 8.3 or 8.4, matching the installed OMP release requirements (primary target: OMP 3.5.0-7 / PHP 8.4)
 - HTTPS for production use
 - Open Manuscript Studio for Studio-side integration
 
@@ -42,7 +42,7 @@ After enabling the generic plugin, configure:
 - **Shared secret** — high-entropy integration secret shared with the Studio server;
 - **Token lifetime** — short launch assertion lifetime; 300 seconds is recommended.
 
-Do not expose the shared secret in client-side configuration or logs.
+Use a random secret of at least 32 bytes. Leave it blank on subsequent saves to keep the current value. The form never returns stored secrets. See [the configuration guide](README.md#external-services-and-data) for connection requirements and data flows.
 
 ## Upgrade
 
@@ -72,4 +72,4 @@ Studio must never receive direct OMP database credentials or filesystem access. 
 
 ### Native lifecycle CI
 
-The OMP 3.5.0-4/-5/-6 compatibility matrix exercises a disposable local `omp-ci` database and a separate unprivileged OS user. It installs the candidate via PKP's extensionless-upload path, tests upgrades from source packages rebuilt from the exact v1.6.0 and v1.7.0 tag commits, checks installed versions, file SHA-256 and ownership, renders settings and tests permission denial and recovery. Loopback HTTP tests use two artificial host names and root/subdirectory layouts, verify native and primary routes, exact assets, unsigned rejection, a signed nonexistent submission, and controlled failure/recovery with an unreadable adapter. These are CI fixtures, not Plesk or production certification. Historical packages are reconstructed from pinned source, not byte-for-byte verified published archives.
+The OMP 3.5.0-4/-5/-6/-7 compatibility matrix exercises a disposable local `omp-ci` database and a separate unprivileged OS user. It installs the candidate via PKP's extensionless-upload path, tests upgrades from source packages rebuilt from the exact v1.6.0 and v1.7.0 tag commits and the SHA-256-pinned published v1.9.0 archive, checks installed versions, file SHA-256 and ownership, renders settings and tests permission denial and recovery. Loopback HTTP tests use two artificial host names and root/subdirectory layouts, verify native and primary routes, exact assets, unsigned rejection, a signed nonexistent submission, and controlled failure/recovery with an unreadable adapter. These are CI fixtures, not Plesk or production certification. Historical packages are reconstructed from pinned source, not byte-for-byte verified published archives.

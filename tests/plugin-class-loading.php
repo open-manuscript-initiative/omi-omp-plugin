@@ -5,7 +5,7 @@ namespace PKP\plugins { class GenericPlugin {} }
 namespace PKP\core { class PKPBaseController {} }
 namespace APP\handler { class Handler {} }
 namespace {
-    $root = dirname(__DIR__);
+    $root = getenv('OMI_PACKAGE_ROOT') ?: dirname(__DIR__);
     $cwd = getcwd();
     chdir(sys_get_temp_dir());
     try {

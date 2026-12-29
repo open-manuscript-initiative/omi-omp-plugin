@@ -239,7 +239,7 @@ class StudioIntegrationPlugin extends GenericPlugin
             $requestedPage === 'reviewer' ? 'review' : 'auto'
         );
         $contextId = (int)$context->getId();
-        $studioUrl = rtrim(trim((string)$this->getSetting($contextId, 'studioUrl')), '/');
+        $studioUrl = self::studioBaseUrl($this->getSetting($contextId, 'studioUrl'));
         if ($studioUrl === '') {
             return false;
         }
@@ -276,13 +276,13 @@ class StudioIntegrationPlugin extends GenericPlugin
             ['contexts' => ['backend']]
         );
         $templateMgr->addJavaScript(
-            'studioIntegrationLauncher142',
-            $pluginBase . '/js/studioIntegration.js?v=1.4.2',
+            'studioIntegrationLauncher191',
+            $pluginBase . '/js/studioIntegration.js?v=1.9.1',
             ['contexts' => ['backend']]
         );
         $templateMgr->addStyleSheet(
-            'studioIntegrationLauncher142',
-            $pluginBase . '/css/studioIntegration.css?v=1.4.2',
+            'studioIntegrationLauncher191',
+            $pluginBase . '/css/studioIntegration.css?v=1.9.1',
             ['contexts' => ['backend']]
         );
 
@@ -319,7 +319,7 @@ class StudioIntegrationPlugin extends GenericPlugin
         if (!$this->userCanAccessSubmission($user, $context, $submissionId)) return null;
 
         $contextId = (int)$context->getId();
-        $studioUrl = rtrim(trim((string)$this->getSetting($contextId, 'studioUrl')), '/');
+        $studioUrl = self::studioBaseUrl($this->getSetting($contextId, 'studioUrl'));
         if ($studioUrl === '') return null;
         $secret = $this->getSharedSecret($contextId);
         if ($secret === '') return null;
@@ -413,11 +413,8 @@ class StudioIntegrationPlugin extends GenericPlugin
         if (!$target) return null;
         [, $publication] = $target;
         $contextId = (int)$context->getId();
-        $studioUrl = rtrim(trim((string)$this->getSetting($contextId, 'studioUrl')), '/');
-        $parts = parse_url($studioUrl);
-        if (!$parts || !in_array($parts['scheme'] ?? '', ['http', 'https'], true)
-            || empty($parts['host']) || isset($parts['user'], $parts['pass'])
-            || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) return null;
+        $studioUrl = self::studioBaseUrl($this->getSetting($contextId, 'studioUrl'));
+        if ($studioUrl === '') return null;
         $secret = $this->getSharedSecret($contextId);
         if ($secret === '') return null;
         $now = time();
@@ -467,7 +464,7 @@ class StudioIntegrationPlugin extends GenericPlugin
         if ($component === null) return null;
 
         $contextId = (int)$context->getId();
-        $studioUrl = rtrim(trim((string)$this->getSetting($contextId, 'studioUrl')), '/');
+        $studioUrl = self::studioBaseUrl($this->getSetting($contextId, 'studioUrl'));
         if ($studioUrl === '') return null;
         $secret = $this->getSharedSecret($contextId);
         if ($secret === '') return null;
@@ -554,17 +551,33 @@ class StudioIntegrationPlugin extends GenericPlugin
         return 'omp-' . substr(hash('sha256', strtolower(rtrim($request->getBaseUrl(), '/'))), 0, 16);
     }
 
-    public function getSharedSecret(int $contextId): string
+    /** Check stored settings as well as form input before sending a launch assertion. */
+    public static function studioBaseUrl(mixed $value): string
     {
-        $secret = (string)$this->getSetting($contextId, 'sharedSecret');
-        if ($secret !== '') return $secret;
-        try {
-            $secret = bin2hex(random_bytes(32));
-            $this->updateSetting($contextId, 'sharedSecret', $secret, 'string');
-            return $secret;
-        } catch (\Throwable) {
+        if (!is_string($value)) {
             return '';
         }
+        $url = trim($value);
+        if (!filter_var($url, FILTER_VALIDATE_URL) || str_contains($url, '\\')) {
+            return '';
+        }
+        $parts = parse_url($url);
+        if (empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])
+            || isset($parts['query']) || isset($parts['fragment'])) {
+            return '';
+        }
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $local = in_array(strtolower($parts['host']), ['localhost', '127.0.0.1', '[::1]'], true);
+        if ($scheme !== 'https' && !($scheme === 'http' && $local)) {
+            return '';
+        }
+        return rtrim($url, '/');
+    }
+
+    public function getSharedSecret(int $contextId): string
+    {
+        // Only a deliberate, validated configuration change may create or rotate a secret.
+        return (string)$this->getSetting($contextId, 'sharedSecret');
     }
 
     private function getTokenTtl(int $contextId): int

@@ -31,7 +31,8 @@ $adminId = DB::table('users')->where('username', 'omi_ci_admin')->value('user_id
 if (!$adminId) throw new RuntimeException('Missing native CI editor');
 $group = DB::table('user_groups')->insertGetId(['context_id' => $pressId, 'role_id' => Role::ROLE_ID_MANAGER], 'user_group_id');
 DB::table('user_user_groups')->insert(['user_id' => $adminId, 'user_group_id' => $group, 'date_start' => '2020-01-01']);
-Registry::set('user', Repo::user()->get($adminId));
+$fixtureAdmin = Repo::user()->get($adminId);
+Registry::set('user', $fixtureAdmin);
 $plugin->updateSetting($pressId, 'enabled', true, 'bool');
 $plugin->updateSetting($pressId, 'installationId', 'native-images', 'string');
 // Registration is repeated for this explicitly enabled fixture context so the

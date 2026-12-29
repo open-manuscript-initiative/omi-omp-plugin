@@ -4,7 +4,7 @@ Open Monograph Press integration plugin for connecting OMP with the Open Manuscr
 
 ## Status
 
-Current source version: **1.9.0.0**. Bound volume and chapter publication workflows require Studio **1.0.0-rc.6** or newer. Native production acceptance remains pending. Targeting **OMP 3.5.x**, **PHP 8.3 and 8.4**, and the OMI Integration API v1. Native Studio writeback requires plugin **1.5.0.0** or newer.
+Current source version: **1.9.1.0**. Bound volume and chapter publication workflows require Studio **1.0.0-rc.6** or newer. Native production acceptance remains pending. Targeting **OMP 3.5.x**, **PHP 8.3 and 8.4**, and the OMI Integration API v1. Native Studio writeback requires plugin **1.5.0.0** or newer.
 
 Profile identifier:
 
@@ -83,7 +83,31 @@ See `PKP_COMPATIBILITY.md` for the detailed compatibility and authority matrix.
 
 The preferred manual package is the `.tar.gz` release asset. Site Administrators can upload it through the OMP plugin administration interface. The archive contains a single top-level `studioIntegration/` directory, as expected by PKP plugin installation.
 
-See `INSTALL.md` for configuration and upgrade instructions.
+Enable the generic plugin for the press, then configure the connection as described below. See [INSTALL.md](INSTALL.md) for installation and upgrade instructions. The complete-volume launcher is optional and experimental.
+
+## External services and data
+
+### Configure the connection before use
+
+- Use OMP 3.5.0-4 or -5 with PHP 8.3, or 3.5.0-6 or -7 with PHP 8.3 or 8.4 for the tested combinations. The plugin uses the host's PKP libraries and PHP extensions, including DOM/XML, JSON, mbstring and fileinfo. It bundles no third-party libraries, installs no executable code at runtime and needs no additional command-line service on the OMP server.
+- Configure a compatible Open Manuscript Studio server and enable its OMP integration. This can be an institution-operated service. The plugin requires no paid subscription or separate vendor account. Studio access and retention depend on the selected operator. Direct submission uses the author's own destination API key. Never substitute a plugin secret for an author credential.
+- Enter the trusted Studio HTTPS base URL, optionally with a path prefix. Omit credentials, query and fragment. HTTP is for local development on localhost, 127.0.0.1 or [::1] only. Before upgrading, replace any other HTTP URL with HTTPS. An invalid existing URL will disable launches until corrected.
+- Match the installation ID and secret on both servers. Generate a unique random secret for this press, for example 32 random bytes encoded as 64 hex characters. New secrets require at least 32 bytes. Existing secrets stay in place when the field is empty. For a change of operator, rotate the key on both sides. The launch lifetime defaults to 300 seconds (60–3600).
+- The secret is kept in OMP plugin settings. Restrict management and backup access. Use HTTPS on OMP too, and redact launch query strings and authorization headers at proxies and in logs.
+
+### What leaves the installation
+
+Opening a manuscript or volume redirects the user's browser to the configured Studio server. The URL carries a signed, short-lived assertion with installation, press, monograph, chapter or volume and user identifiers, role, scope, API addresses and, where applicable, review assignment and round. A signature does not hide these values. Treat launch URLs as confidential. Enabling the plugin alone does not export the manuscript collection.
+
+Studio may then request records and files allowed for that workflow, including metadata, permitted contributor information, manuscripts, figures and review materials. A reviewer is limited to the assigned review context. Depending on the action, Studio may send revisions, review responses, attachments, task results, selected metadata changes or production files back to OMP. The originating system retains control over publication. Public submission options are available while enabled.
+
+Check the selected Studio operator's access, retention and deletion arrangements and inform users before sharing unpublished or personal material. Disabling the connection does not delete copies already transferred. See [SECURITY.md](SECURITY.md) for confidential reporting.
+
+## Release verification
+
+Use the release asset `studioIntegration-omp-3.5-v1.9.1.tar.gz` for this version. Verify it against `SHA256SUMS.txt`. The MD5 listed in `MD5SUMS.txt` is for the PKP gallery format. Tests, build scripts and development fixtures stay in the source repository. Use a new version for every package change.
+
+From a clean checkout with PHP, Python 3 and Git, run `python3 scripts/build-package.py dist` and `python3 tests/gallery-package.py dist`. See [AI-DECLARATION.md](AI-DECLARATION.md) for the use of AI and the maintainer's review responsibilities.
 
 ## Security
 
@@ -99,7 +123,7 @@ The repository and release package follow the PKP generic-plugin package layout 
 
 - broader editor/author component synchronization beyond the assignment-scoped reviewer flow;
 - native reviewer recommendation support if/when the host OMP version exposes it;
-- automated OMP installation-level integration tests in addition to PHP/package CI.
+- production acceptance for restricted catalog, purchase and editorial browser sessions.
 
 ## Publication artifacts from Studio (1.4.0+)
 

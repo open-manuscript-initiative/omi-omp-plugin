@@ -68,6 +68,9 @@ jobs:
           git clone --depth 1 --branch "$PKP_REF" --recurse-submodules --shallow-submodules https://github.com/pkp/omp.git "$app_dir"
           composer install --working-dir="$app_dir/lib/pkp" --no-dev --prefer-dist --no-interaction --no-progress
           composer install --working-dir="$app_dir/plugins/generic/citationStyleLanguage" --no-dev --prefer-dist --no-interaction --no-progress
+          # Native discovery loads the bundled payment plugin during the installation tests.
+          composer install --working-dir="$app_dir/plugins/paymethod/paypal" --no-dev --prefer-dist --no-interaction --no-progress
+          test -s "$app_dir/plugins/paymethod/paypal/vendor/autoload.php"
           cp "$app_dir/config.TEMPLATE.inc.php" "$app_dir/config.inc.php"
           mkdir -p "$app_dir/files" "$app_dir/plugins/generic/studioIntegration"
           rsync -a --exclude='.git/' "$GITHUB_WORKSPACE/" "$app_dir/plugins/generic/studioIntegration/"
@@ -86,14 +89,11 @@ jobs:
           set -euo pipefail
           app_dir="$HOME/omp"
           package_dir="$RUNNER_TEMP/omi-native-package"
-          mkdir -p "$package_dir/studioIntegration"
-          # Reproduce the release archive layout and exclusions.
-          rsync -a ./ "$package_dir/studioIntegration/" \
-            --exclude='.git/' --exclude='.github/' --exclude='dist/' \
-            --exclude='pkp-github-actions/' --exclude='*.log' --exclude='*.sqlite' --exclude='*.sqlite3'
-          candidate="$package_dir/studioIntegration-omp-candidate.tar.gz"
-          tar -czf "$candidate" -C "$package_dir" studioIntegration
-          rm -rf "$package_dir/studioIntegration"
+          mkdir -p "$package_dir"
+          python3 scripts/build-package.py "$package_dir"
+          mapfile -t archives < <(find "$package_dir" -maxdepth 1 -name '*.tar.gz' -type f)
+          test "${#archives[@]}" -eq 1
+          candidate="${archives[0]}"
           # Historical source tags resolved to exact commits. These are rebuilt
           # source packages, not claims about the bytes of published assets.
           for baseline in \
@@ -107,6 +107,9 @@ jobs:
             tar -czf "$package_dir/studioIntegration-omp-$version.tar.gz" -C "$package_dir" studioIntegration
             rm -rf "$package_dir/studioIntegration"
           done
+          previous="$package_dir/studioIntegration-omp-1.9.0.tar.gz"
+          curl --fail --location --retry 3 'https://github.com/open-manuscript-initiative/omi-omp-plugin/releases/download/v1.9.0/studioIntegration-omp-3.5-v1.9.0.tar.gz' --output "$previous"
+          echo "2c545326b9b946f909ce70157d364d8d3c47f15de9716b62c24ade6cf072e08b  $previous" | sha256sum --check
           # The checkout still has template connection settings.
           # Set only the disposable CI connection; keep the PHP safety guard.
           python3 - "$app_dir/config.inc.php" <<'PY'
@@ -139,7 +142,7 @@ jobs:
           run_lifecycle "$candidate" initialize
           sudo -u omi-plugin-test env PKP_EXPECTED_VERSION="$PKP_EXPECTED_VERSION" \
             bash plugins/generic/studioIntegration/.github/actions/tests.sh
-          for version in 1.6.0 1.7.0; do
+          for version in 1.6.0 1.7.0 1.9.0; do
             baseline="$package_dir/studioIntegration-omp-$version.tar.gz"
             run_lifecycle "$baseline" install
             run_lifecycle "$baseline" upgrade

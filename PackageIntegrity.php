@@ -11,7 +11,7 @@ final class PackageIntegrity
         'StudioIntegrationNativeApiController.php',
         'classes/StudioIntegrationSettingsForm.php',
         'classes/Adapters/Omp35Adapter.php',
-        'classes/Core/Base64Url.php', 'classes/Core/LaunchToken.php',
+        'classes/Core/Base64Url.php', 'classes/Core/LaunchToken.php', 'classes/Core/ApiResponse.php',
         'classes/Core/WorkflowSnapshot.php', 'classes/Core/MetadataReconciliation.php',
         'classes/Core/WorkflowFileDocument.php', 'classes/Core/HtmlPublicationDocument.php',
         'classes/Core/PublicationArtifactDocument.php',

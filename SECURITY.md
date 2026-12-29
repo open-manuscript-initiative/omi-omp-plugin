@@ -39,6 +39,9 @@ If a shared secret is suspected to be exposed, rotate it in OMP and the Studio s
 
 ## Reporting a vulnerability
 
-Please report security issues privately to the Open Manuscript Initiative maintainers before opening a public issue. Include the affected plugin version, OMP version, reproduction steps and the expected/observed authorization boundary.
-
-Do not include live credentials, private manuscript content or reviewer identities in public reports.
+Email [contact@openmanuscript.org](mailto:contact@openmanuscript.org) privately
+with the subject `Security: OMP Studio Integration`. Include the plugin, PHP
+and OMP versions, affected role and an example using synthetic data.
+Keep reports out of public issues and pull requests. Omit real manuscripts,
+personal data, signed launch URLs, credentials and logs containing secrets.
+Coordinate disclosure with the maintainers before making details public.

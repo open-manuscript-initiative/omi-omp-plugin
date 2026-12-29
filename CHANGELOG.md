@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1.0 — 2026-12-29
+
+- Restrict release archives to runtime files and documentation. Verify both archives, the file manifest, the previous release upgrade and the checksums in CI. Keep published assets immutable.
+- Preserve stored secrets on blank saves and omit them from settings HTML. Require an explicit initial key and validate stored and submitted Studio URLs. Remote HTTP installations must switch to HTTPS before upgrading.
+- Document data exchange and private reporting. Check English, Hungarian and German translations and settings behaviour.
+
 ## 1.9.0.0 — 2026-12-15
 
 - Add scoped JATS image capability negotiation for standalone studies and native chapter proofs, using the shared `omi-jats-images/1` and `omi-svg-static/1` contracts. Validate SVG without changing its bytes; accept verified PNG fallback from Studio.

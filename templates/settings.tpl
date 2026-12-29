@@ -12,7 +12,7 @@ $(function() {
         {fbvFormSection title="plugins.generic.studioIntegration.settings.connection"}
             {fbvElement type="text" id="studioUrl" value=$studioUrl label="plugins.generic.studioIntegration.settings.studioUrl" size=$fbvStyles.size.LARGE disabled=$installationIncomplete}
             {fbvElement type="text" id="installationId" value=$installationId label="plugins.generic.studioIntegration.settings.installationId" size=$fbvStyles.size.LARGE disabled=$installationIncomplete}
-            {fbvElement type="text" id="sharedSecret" value=$sharedSecret label="plugins.generic.studioIntegration.settings.sharedSecret" size=$fbvStyles.size.LARGE disabled=$installationIncomplete}
+            {fbvElement type="text" id="sharedSecret" password=true autocomplete="new-password" value="" label="plugins.generic.studioIntegration.settings.sharedSecret" size=$fbvStyles.size.LARGE disabled=$installationIncomplete}
             {fbvElement type="text" id="tokenTtl" value=$tokenTtl label="plugins.generic.studioIntegration.settings.tokenTtl" size=$fbvStyles.size.SMALL disabled=$installationIncomplete}
         {/fbvFormSection}
         {fbvFormSection list=true}

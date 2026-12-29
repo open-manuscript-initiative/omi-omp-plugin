@@ -148,21 +148,8 @@ jobs:
           set -euo pipefail
           PACKAGE="studioIntegration-omp-3.5-${TAG}"
           rm -rf dist
-          mkdir -p dist/studioIntegration
-          rsync -a ./ dist/studioIntegration/ \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='dist/' \
-            --exclude='*.log' \
-            --exclude='*.sqlite' \
-            --exclude='*.sqlite3'
-          (
-            cd dist
-            zip -q -r "${PACKAGE}.zip" studioIntegration
-            tar -czf "${PACKAGE}.tar.gz" studioIntegration
-            sha256sum "${PACKAGE}.zip" "${PACKAGE}.tar.gz" > SHA256SUMS.txt
-            md5sum "${PACKAGE}.zip" "${PACKAGE}.tar.gz" > MD5SUMS.txt
-          )
+          python3 scripts/build-package.py dist
+          python3 tests/gallery-package.py dist
           echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
 
       - name: Inspect archives
@@ -191,7 +178,9 @@ jobs:
             else
               tar -xzf "dist/${PACKAGE}.tar.gz" -C "$unpacked"
             fi
-            php "$unpacked/studioIntegration/tests/package-integrity.php"
+            OMI_PACKAGE_ROOT="$unpacked/studioIntegration" php tests/package-integrity.php
+            OMI_PACKAGE_ROOT="$unpacked/studioIntegration" php tests/plugin-class-loading.php
+            php tests/package-extraction.php "dist/${PACKAGE}.$format"
             rm -rf "$unpacked"
           done
           test -s dist/SHA256SUMS.txt

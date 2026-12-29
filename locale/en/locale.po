@@ -17,7 +17,7 @@ msgid "plugins.generic.studioIntegration.settings.installationId"
 msgstr "Installation ID"
 
 msgid "plugins.generic.studioIntegration.settings.sharedSecret"
-msgstr "Shared secret"
+msgstr "Shared secret (leave blank to keep the current value)"
 
 msgid "plugins.generic.studioIntegration.settings.tokenTtl"
 msgstr "Token lifetime (seconds)"
@@ -33,3 +33,9 @@ msgstr "Enable experimental complete-volume launcher (requires a compatible Stud
 
 msgid "plugins.generic.studioIntegration.settings.installationIncomplete"
 msgstr "The OMP integration plugin is incomplete or unreadable. Ask the administrator to check permissions and reinstall the complete release package."
+
+msgid "plugins.generic.studioIntegration.settings.invalidUrl"
+msgstr "Use an HTTPS Studio base URL without credentials, query or fragment. HTTP is allowed only on loopback."
+
+msgid "plugins.generic.studioIntegration.settings.invalidSecret"
+msgstr "For initial setup or rotation, enter a random shared secret of at least 32 bytes."

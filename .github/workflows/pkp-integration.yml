@@ -68,6 +68,9 @@ jobs:
           git clone --depth 1 --branch "$PKP_REF" --recurse-submodules --shallow-submodules https://github.com/pkp/omp.git "$app_dir"
           composer install --working-dir="$app_dir/lib/pkp" --no-dev --prefer-dist --no-interaction --no-progress
           composer install --working-dir="$app_dir/plugins/generic/citationStyleLanguage" --no-dev --prefer-dist --no-interaction --no-progress
+          # Native discovery loads the bundled payment plugin during the installation tests.
+          composer install --working-dir="$app_dir/plugins/paymethod/paypal" --no-dev --prefer-dist --no-interaction --no-progress
+          test -s "$app_dir/plugins/paymethod/paypal/vendor/autoload.php"
           cp "$app_dir/config.TEMPLATE.inc.php" "$app_dir/config.inc.php"
           mkdir -p "$app_dir/files" "$app_dir/plugins/generic/studioIntegration"
           rsync -a --exclude='.git/' "$GITHUB_WORKSPACE/" "$app_dir/plugins/generic/studioIntegration/"
